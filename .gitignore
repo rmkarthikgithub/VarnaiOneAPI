@@ -1,0 +1,13 @@
+bin/
+obj/
+logs/
+*.log
+*.user
+*.suo
+.vs/
+.vscode/
+publish/
+*.tar.gz
+appsettings.Local.json
+secrets.json
+.env

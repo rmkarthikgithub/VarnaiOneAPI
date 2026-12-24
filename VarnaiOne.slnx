@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VarnaiOne.Application/VarnaiOne.Application.csproj" />
+    <Project Path="src/VarnaiOne.Domain/VarnaiOne.Domain.csproj" />
+    <Project Path="src/VarnaiOne.Infrastructure/VarnaiOne.Infrastructure.csproj" />
+    <Project Path="src/VarnaiOneAPI/VarnaiOneAPI.csproj" />
+  </Folder>
+</Solution>
