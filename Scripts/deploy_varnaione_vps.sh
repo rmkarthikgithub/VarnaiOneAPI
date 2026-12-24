@@ -27,7 +27,7 @@ if [ -n "$SA_PASS" ]; then
             base_name=$(basename "$sql_file")
             echo "Applying $base_name to $DB_NAME ..."
             docker cp "$sql_file" "varnai-sqlserver:/tmp/${base_name}"
-            docker exec -e SQLCMDPASSWORD="$SA_PASS" varnai-sqlserver /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -d "$DB_NAME" -C -b -i "/tmp/${base_name}"
+            docker exec -e SQLCMDPASSWORD="$SA_PASS" varnai-sqlserver /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -d "$DB_NAME" -C -I -b -i "/tmp/${base_name}"
         fi
     done
 else
