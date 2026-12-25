@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using VarnaiOne.Application.Common.Interfaces;
 using VarnaiOne.Application.Common.Models;
@@ -13,8 +14,13 @@ namespace VarnaiOneAPI.Controllers;
 public sealed class FamilyController : BaseApiController
 {
     private readonly IVarnaiOneDbContext _db;
+    private readonly IAuditLogService _audit;
 
-    public FamilyController(IVarnaiOneDbContext db) => _db = db;
+    public FamilyController(IVarnaiOneDbContext db, IAuditLogService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     // ─── Members ───────────────────────────────────────────────────────────────
     [HttpGet("members")]
@@ -151,6 +157,16 @@ public sealed class FamilyController : BaseApiController
         return OkData<object>(new { profile.Id, profile.MemberId }, "Health profile saved.");
     }
 
+    [HttpPost("members/{memberId:guid}/health-profile/reveal")]
+    [EnableRateLimiting("SensitivePolicy")]
+    public async Task<ActionResult<ApiResponse<object>>> RevealHealthProfileNotes(Guid memberId, CancellationToken ct)
+    {
+        var profile = await _db.HealthProfiles.AsNoTracking().FirstOrDefaultAsync(h => h.MemberId == memberId, ct);
+        if (profile is null) return NotFoundData<object>("Health profile not found.");
+        await _audit.LogAsync(AuditAction.Reveal, "family", nameof(HealthProfile), profile.Id.ToString(), cancellationToken: ct);
+        return OkData<object>(new { profile.Id, profile.DoctorNotes });
+    }
+
     // ─── Body Metrics (Auto BMI + Next Monthly Checkup) ────────────────────────
     [HttpGet("body-metrics")]
     public async Task<ActionResult<ApiResponse<object>>> GetBodyMetrics([FromQuery] Guid? memberId, CancellationToken ct)
@@ -225,6 +241,8 @@ public sealed class FamilyController : BaseApiController
             return BadRequestData<object>("Weight and height must be greater than zero.");
         var metric = await _db.BodyMetrics.FirstOrDefaultAsync(b => b.Id == id, ct);
         if (metric is null) return NotFoundData<object>("Body metric not found.");
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
 
         var heightM = req.HeightCm / 100m;
         metric.MemberId = req.MemberId;
@@ -262,17 +280,20 @@ public sealed class FamilyController : BaseApiController
         return OkData<object>(items);
     }
 
-    public sealed record SaveCareerRequest(Guid MemberId, string Occupation, string? CompanyOrBusinessName, string? Role, string? Location, DateOnly StartDate, DateOnly? EndDate, bool IsCurrent, string? Notes);
+    public sealed record SaveCareerRequest(Guid MemberId, string Occupation, string? CompanyOrBusinessName, string? Role, string? Location, DateOnly StartDate, DateOnly? EndDate, bool IsCurrent, string? Notes, string? CompensationNotes = null);
 
     [HttpPost("careers")]
     public async Task<ActionResult<ApiResponse<object>>> CreateCareer([FromBody] SaveCareerRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var item = new Career
         {
             MemberId = req.MemberId, Occupation = req.Occupation.Trim(),
             CompanyOrBusinessName = req.CompanyOrBusinessName?.Trim(), Role = req.Role?.Trim(),
             Location = req.Location?.Trim(), StartDate = req.StartDate, EndDate = req.EndDate,
-            IsCurrent = req.IsCurrent, Notes = req.Notes?.Trim()
+            IsCurrent = req.IsCurrent, Notes = req.Notes?.Trim(),
+            CompensationNotes = req.CompensationNotes?.Trim()
         };
         _db.Careers.Add(item);
         await _db.SaveChangesAsync(ct);
@@ -282,6 +303,8 @@ public sealed class FamilyController : BaseApiController
     [HttpPut("careers/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateCareer(Guid id, [FromBody] SaveCareerRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var item = await _db.Careers.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (item is null) return NotFoundData<object>("Career record not found.");
         item.MemberId = req.MemberId;
@@ -293,8 +316,19 @@ public sealed class FamilyController : BaseApiController
         item.EndDate = req.EndDate;
         item.IsCurrent = req.IsCurrent;
         item.Notes = req.Notes?.Trim();
+        if (req.CompensationNotes is not null) item.CompensationNotes = req.CompensationNotes.Trim();
         await _db.SaveChangesAsync(ct);
         return OkData<object>(new { item.Id }, "Career record updated.");
+    }
+
+    [HttpPost("careers/{id:guid}/reveal")]
+    [EnableRateLimiting("SensitivePolicy")]
+    public async Task<ActionResult<ApiResponse<object>>> RevealCareerCompensation(Guid id, CancellationToken ct)
+    {
+        var item = await _db.Careers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (item is null) return NotFoundData<object>("Career record not found.");
+        await _audit.LogAsync(AuditAction.Reveal, "family", nameof(Career), id.ToString(), cancellationToken: ct);
+        return OkData<object>(new { item.Id, item.CompensationNotes });
     }
 
     [HttpDelete("careers/{id:guid}")]
@@ -329,6 +363,8 @@ public sealed class FamilyController : BaseApiController
     [HttpPost("education")]
     public async Task<ActionResult<ApiResponse<object>>> CreateEducation([FromBody] SaveEducationRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var item = new EducationRecord
         {
             MemberId = req.MemberId, InstitutionName = req.InstitutionName.Trim(),
@@ -347,6 +383,8 @@ public sealed class FamilyController : BaseApiController
     [HttpPut("education/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateEducation(Guid id, [FromBody] SaveEducationRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var item = await _db.EducationRecords.FirstOrDefaultAsync(e => e.Id == id, ct);
         if (item is null) return NotFoundData<object>("Education record not found.");
         item.MemberId = req.MemberId;

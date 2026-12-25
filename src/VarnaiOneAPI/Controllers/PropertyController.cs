@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using VarnaiOne.Application.Common.Interfaces;
 using VarnaiOne.Application.Common.Models;
@@ -12,8 +13,13 @@ namespace VarnaiOneAPI.Controllers;
 public sealed class PropertyController : BaseApiController
 {
     private readonly IVarnaiOneDbContext _db;
+    private readonly IAuditLogService _audit;
 
-    public PropertyController(IVarnaiOneDbContext db) => _db = db;
+    public PropertyController(IVarnaiOneDbContext db, IAuditLogService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     [HttpGet]
     public async Task<ActionResult<ApiResponse<object>>> GetProperties(CancellationToken ct)
@@ -93,6 +99,17 @@ public sealed class PropertyController : BaseApiController
         return CreatedData<object>(new { lease.Id }, "Lease created.");
     }
 
+    [HttpPost("{propertyId:guid}/leases/{leaseId:guid}/reveal")]
+    [EnableRateLimiting("SensitivePolicy")]
+    public async Task<ActionResult<ApiResponse<object>>> RevealLeaseTenantId(Guid propertyId, Guid leaseId, CancellationToken ct)
+    {
+        var lease = await _db.PropertyLeases.AsNoTracking()
+            .FirstOrDefaultAsync(l => l.Id == leaseId && l.PropertyId == propertyId, ct);
+        if (lease is null) return NotFoundData<object>("Lease not found.");
+        await _audit.LogAsync(AuditAction.Reveal, "property", nameof(PropertyLease), leaseId.ToString(), cancellationToken: ct);
+        return OkData<object>(new { lease.Id, lease.TenantIdRef });
+    }
+
     public sealed record CreateTransactionRequest(
         Guid? LeaseId, PropertyTransactionType TransactionType, int? BillingYear, int? BillingMonth,
         decimal Amount, DateOnly TransactionDate, DateOnly? DueDate, BillStatus Status, string? Notes);
@@ -102,6 +119,8 @@ public sealed class PropertyController : BaseApiController
     {
         var exists = await _db.Properties.AnyAsync(p => p.Id == propertyId, ct);
         if (!exists) return NotFoundData<object>();
+        if (!await ExistsInTenantAsync(_db.PropertyLeases, req.LeaseId, ct))
+            return BadRequestData<object>("Invalid lease reference.");
 
         var tx = new PropertyTransaction
         {

@@ -148,6 +148,8 @@ public sealed class FinanceController : BaseApiController
     public async Task<ActionResult<ApiResponse<object>>> CreateExpense([FromBody] CreateExpenseRequest req, CancellationToken ct)
     {
         if (req.Amount <= 0) return BadRequestData<object>("Amount must be greater than zero.");
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
 
         ExpenseType? expenseType = null;
         if (req.ExpenseTypeId.HasValue && req.ExpenseTypeId.Value != Guid.Empty)
@@ -210,6 +212,10 @@ public sealed class FinanceController : BaseApiController
     public async Task<ActionResult<ApiResponse<object>>> UpdateExpense(Guid id, [FromBody] CreateExpenseRequest req, CancellationToken ct)
     {
         if (req.Amount <= 0) return BadRequestData<object>("Amount must be greater than zero.");
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
+        if (!await ExistsInTenantAsync(_db.ExpenseTypes, req.ExpenseTypeId, ct))
+            return BadRequestData<object>("Invalid expense type reference.");
         var expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == id, ct);
         if (expense is null) return NotFoundData<object>("Expense not found.");
 
@@ -301,6 +307,10 @@ public sealed class FinanceController : BaseApiController
     {
         if (string.IsNullOrWhiteSpace(req.ItemName) || req.Amount <= 0)
             return BadRequestData<object>("Item name and positive amount are required.");
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.PurchasedByMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
+        if (!await ExistsInTenantAsync(_db.Appliances, req.LinkedApplianceId, ct))
+            return BadRequestData<object>("Invalid appliance reference.");
 
         var item = new Purchase
         {
@@ -321,6 +331,10 @@ public sealed class FinanceController : BaseApiController
     {
         if (string.IsNullOrWhiteSpace(req.ItemName) || req.Amount <= 0)
             return BadRequestData<object>("Item name and positive amount are required.");
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.PurchasedByMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
+        if (!await ExistsInTenantAsync(_db.Appliances, req.LinkedApplianceId, ct))
+            return BadRequestData<object>("Invalid appliance reference.");
         var item = await _db.Purchases.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (item is null) return NotFoundData<object>("Purchase not found.");
 
@@ -394,6 +408,8 @@ public sealed class FinanceController : BaseApiController
     [HttpPost("budgets")]
     public async Task<ActionResult<ApiResponse<object>>> SaveBudget([FromBody] SaveBudgetRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.ExpenseTypes, req.ExpenseTypeId, ct))
+            return BadRequestData<object>("Invalid expense type reference.");
         var existing = await _db.MonthlyBudgets
             .FirstOrDefaultAsync(b => b.Year == req.Year && b.Month == req.Month && b.ExpenseTypeId == req.ExpenseTypeId, ct);
 

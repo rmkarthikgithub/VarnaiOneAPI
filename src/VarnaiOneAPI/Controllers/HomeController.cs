@@ -44,6 +44,8 @@ public sealed class HomeController : BaseApiController
     [HttpPost("appliances")]
     public async Task<ActionResult<ApiResponse<object>>> CreateAppliance([FromBody] SaveApplianceRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.ServiceProviderId, ct))
+            return BadRequestData<object>("Invalid service provider reference.");
         var item = new Appliance
         {
             Name = req.Name.Trim(), Category = req.Category, Brand = req.Brand?.Trim(),
@@ -61,6 +63,8 @@ public sealed class HomeController : BaseApiController
     [HttpPut("appliances/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateAppliance(Guid id, [FromBody] SaveApplianceRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.ServiceProviderId, ct))
+            return BadRequestData<object>("Invalid service provider reference.");
         var item = await _db.Appliances.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (item is null) return NotFoundData<object>("Appliance not found.");
         item.Name = req.Name.Trim();
@@ -97,6 +101,8 @@ public sealed class HomeController : BaseApiController
     {
         var appliance = await _db.Appliances.FirstOrDefaultAsync(a => a.Id == applianceId, ct);
         if (appliance is null) return NotFoundData<object>();
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.ServiceProviderId, ct))
+            return BadRequestData<object>("Invalid service provider reference.");
 
         var log = new ApplianceServiceLog
         {
@@ -215,6 +221,8 @@ public sealed class HomeController : BaseApiController
     [HttpPost("solar")]
     public async Task<ActionResult<ApiResponse<object>>> CreateSolarLog([FromBody] SaveSolarRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.TechnicianContactId, ct))
+            return BadRequestData<object>("Invalid technician contact reference.");
         var log = new SolarLog
         {
             LogDate = req.LogDate, LogType = req.LogType,
@@ -231,6 +239,8 @@ public sealed class HomeController : BaseApiController
     [HttpPut("solar/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateSolarLog(Guid id, [FromBody] SaveSolarRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.TechnicianContactId, ct))
+            return BadRequestData<object>("Invalid technician contact reference.");
         var log = await _db.SolarLogs.FirstOrDefaultAsync(s => s.Id == id, ct);
         if (log is null) return NotFoundData<object>("Solar log not found.");
         log.LogDate = req.LogDate;

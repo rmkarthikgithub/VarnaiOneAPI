@@ -50,6 +50,10 @@ if [ -f /root/varnai-one-api.tar.gz ]; then
     rm -f /var/www/varnai-one-api/appsettings.Development.json
     chmod +x /var/www/varnai-one-api/VarnaiOneAPI
 
+    echo "=== 1b. Ensuring dedicated non-root system user 'varnaione' ==="
+    id -u varnaione >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin varnaione
+    mkdir -p /var/www/varnai-one-api/logs
+
     echo "=== 2. Syncing Production Config, Shared VarnaiAPI JWT Secret & AES-256-GCM Key ==="
     SA_PASS="$SA_PASS" python3 - <<'EOF'
 import base64, json, os, secrets
@@ -102,6 +106,9 @@ os.chmod(one_path, 0o600)
 print("VarnaiOneAPI appsettings.Production.json written (chmod 600).")
 EOF
 
+    chown -R varnaione:varnaione /var/www/varnai-one-api
+    chmod 600 /var/www/varnai-one-api/appsettings.Production.json
+
     cat > /etc/systemd/system/varnai-one-api.service <<'UNIT'
 [Unit]
 Description=VarnaiOneAPI (.NET 10 Family Wealth & Health API)
@@ -114,7 +121,10 @@ Restart=always
 RestartSec=5
 KillSignal=SIGINT
 SyslogIdentifier=varnai-one-api
-User=root
+User=varnaione
+Group=varnaione
+NoNewPrivileges=true
+PrivateTmp=true
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
 
@@ -142,6 +152,11 @@ if [ -f /root/varnai-one.tar.gz ]; then
 fi
 
 echo "=== 4. Configuring Isolated Nginx Server Blocks for $ONE_DOMAIN & $ONE_API_DOMAIN ==="
+mkdir -p /etc/nginx/snippets
+cat > /etc/nginx/snippets/varnai-one-csp.conf <<'CSP'
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.varnai.tech https://one-api.varnai.tech https://fonts.googleapis.com https://fonts.gstatic.com https://www.gstatic.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none';" always;
+CSP
+
 cat > /etc/nginx/sites-available/varnai-one <<NGINX
 server {
     listen 80;
@@ -150,6 +165,7 @@ server {
     root /var/www/varnai-one;
     index index.html;
     include /etc/nginx/snippets/varnai-app-security.conf;
+    include /etc/nginx/snippets/varnai-one-csp.conf;
 
     location ~ /\\. {
         deny all;
@@ -163,6 +179,7 @@ server {
 
     location ~* ^/(index\\.html|flutter_bootstrap\\.js|flutter_service_worker\\.js|flutter\\.js|main\\.dart\\.js|.*\\.part\\.js|version\\.json|manifest\\.json)$ {
         include /etc/nginx/snippets/varnai-app-security.conf;
+        include /etc/nginx/snippets/varnai-one-csp.conf;
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
@@ -171,12 +188,14 @@ server {
 
     location ~* ^/assets/fonts/ {
         include /etc/nginx/snippets/varnai-app-security.conf;
+        include /etc/nginx/snippets/varnai-one-csp.conf;
         add_header Cache-Control "no-cache, must-revalidate" always;
         try_files \$uri =404;
     }
 
     location ~* ^/(canvaskit|assets|icons)/ {
         include /etc/nginx/snippets/varnai-app-security.conf;
+        include /etc/nginx/snippets/varnai-one-csp.conf;
         expires 30d;
         add_header Cache-Control "public, immutable" always;
         try_files \$uri =404;

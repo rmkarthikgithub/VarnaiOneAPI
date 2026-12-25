@@ -66,6 +66,10 @@ public sealed class InsuranceController : BaseApiController
     [HttpPost]
     public async Task<ActionResult<ApiResponse<object>>> CreatePolicy([FromBody] CreatePolicyRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.InsuredMemberId, ct))
+            return BadRequestData<object>("Invalid insured member reference.");
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.AgentContactId, ct))
+            return BadRequestData<object>("Invalid agent contact reference.");
         var policy = new InsurancePolicy
         {
             PolicyType = req.PolicyType, Provider = req.Provider.Trim(),
@@ -86,6 +90,10 @@ public sealed class InsuranceController : BaseApiController
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdatePolicy(Guid id, [FromBody] CreatePolicyRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.InsuredMemberId, ct))
+            return BadRequestData<object>("Invalid insured member reference.");
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.AgentContactId, ct))
+            return BadRequestData<object>("Invalid agent contact reference.");
         var policy = await _db.InsurancePolicies.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (policy is null) return NotFoundData<object>("Policy not found.");
         policy.PolicyType = req.PolicyType;

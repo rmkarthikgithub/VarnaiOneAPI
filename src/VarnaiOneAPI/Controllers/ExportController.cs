@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using VarnaiOne.Application.Common.Interfaces;
+using VarnaiOneAPI.Security;
 
 namespace VarnaiOneAPI.Controllers;
 
+[Authorize(Policy = AuthPolicies.FamilyAdminOnly)]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
 public sealed class ExportController : BaseApiController

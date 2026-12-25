@@ -45,6 +45,8 @@ public sealed class VehiclesController : BaseApiController
     [HttpPost]
     public async Task<ActionResult<ApiResponse<object>>> CreateVehicle([FromBody] SaveVehicleRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.PrimaryOwnerMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var v = new Vehicle
         {
             VehicleType = req.VehicleType, Make = req.Make.Trim(), Model = req.Model.Trim(),
@@ -67,6 +69,8 @@ public sealed class VehiclesController : BaseApiController
     {
         var v = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == vehicleId, ct);
         if (v is null) return NotFoundData<object>("Vehicle not found.");
+        if (!await ExistsInTenantAsync(_db.DirectoryContacts, req.ServiceProviderId, ct))
+            return BadRequestData<object>("Invalid service provider reference.");
 
         var log = new VehicleMaintenanceLog
         {
@@ -87,6 +91,8 @@ public sealed class VehiclesController : BaseApiController
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateVehicle(Guid id, [FromBody] SaveVehicleRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.PrimaryOwnerMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var v = await _db.Vehicles.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (v is null) return NotFoundData<object>("Vehicle not found.");
         v.VehicleType = req.VehicleType;

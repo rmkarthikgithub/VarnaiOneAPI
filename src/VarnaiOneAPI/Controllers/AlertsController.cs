@@ -51,6 +51,8 @@ public sealed class AlertsController : BaseApiController
     [HttpPost("important-dates")]
     public async Task<ActionResult<ApiResponse<object>>> CreateImportantDate([FromBody] SaveImportantDateRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var d = new ImportantDate
         {
             Title = req.Title.Trim(), MemberId = req.MemberId, EventDate = req.EventDate,
@@ -65,6 +67,8 @@ public sealed class AlertsController : BaseApiController
     [HttpPut("important-dates/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateImportantDate(Guid id, [FromBody] SaveImportantDateRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var d = await _db.ImportantDates.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (d is null) return NotFoundData<object>();
         d.Title = req.Title.Trim();
@@ -104,6 +108,8 @@ public sealed class AlertsController : BaseApiController
     [HttpPost("reminders")]
     public async Task<ActionResult<ApiResponse<object>>> CreateReminder([FromBody] SaveReminderRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var r = new Reminder
         {
             Title = req.Title.Trim(), Description = req.Description?.Trim(),
@@ -120,6 +126,8 @@ public sealed class AlertsController : BaseApiController
     [HttpPut("reminders/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateReminder(Guid id, [FromBody] SaveReminderRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var r = await _db.Reminders.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (r is null) return NotFoundData<object>();
         r.Title = req.Title.Trim();

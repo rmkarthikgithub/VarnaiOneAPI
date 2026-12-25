@@ -78,6 +78,8 @@ public sealed class NutriController : BaseApiController
     [HttpPost("profiles")]
     public async Task<ActionResult<ApiResponse<object>>> SaveProfile([FromBody] SaveNutritionProfileRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var profile = await _db.MemberNutritionProfiles.FirstOrDefaultAsync(p => p.MemberId == req.MemberId, ct);
         if (profile is null)
         {
@@ -198,6 +200,10 @@ public sealed class NutriController : BaseApiController
     [HttpPost("daily-logs")]
     public async Task<ActionResult<ApiResponse<object>>> CreateDailyLog([FromBody] CreateDailyLogRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.MemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
+        if (!await ExistsInTenantAsync(_db.WeeklyMealPlanItems, req.MealPlanItemId, ct))
+            return BadRequestData<object>("Invalid meal plan item reference.");
         var log = new DailyNutritionLog
         {
             MemberId = req.MemberId, LogDate = req.LogDate, MealType = req.MealType.Trim(),

@@ -92,6 +92,8 @@ public sealed class LoansController : BaseApiController
     {
         if (string.IsNullOrWhiteSpace(req.LenderName) || req.PrincipalAmount <= 0 || req.TenureMonths <= 0)
             return BadRequestData<object>("Lender, principal amount, and tenure months are required.");
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.FamilyMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
 
         var emi = req.EmiAmount is > 0
             ? req.EmiAmount.Value
@@ -213,6 +215,8 @@ public sealed class LoansController : BaseApiController
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateLoan(Guid id, [FromBody] CreateLoanRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.FamilyMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var loan = await _db.LoanAccounts.FirstOrDefaultAsync(l => l.Id == id, ct);
         if (loan is null) return NotFoundData<object>("Loan not found.");
         loan.FamilyMemberId = req.FamilyMemberId;

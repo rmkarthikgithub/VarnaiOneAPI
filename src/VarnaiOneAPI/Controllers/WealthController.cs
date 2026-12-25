@@ -58,6 +58,8 @@ public sealed class WealthController : BaseApiController
     [HttpPost("bank-accounts")]
     public async Task<ActionResult<ApiResponse<object>>> CreateBankAccount([FromBody] CreateBankAccountRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.FamilyMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var account = new BankAccount
         {
             FamilyMemberId = req.FamilyMemberId, BankName = req.BankName.Trim(),
@@ -75,6 +77,8 @@ public sealed class WealthController : BaseApiController
     [HttpPut("bank-accounts/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateBankAccount(Guid id, [FromBody] CreateBankAccountRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.FamilyMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var account = await _db.BankAccounts.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (account is null) return NotFoundData<object>("Bank account not found.");
         account.FamilyMemberId = req.FamilyMemberId;
@@ -140,6 +144,8 @@ public sealed class WealthController : BaseApiController
     [HttpPost("investments")]
     public async Task<ActionResult<ApiResponse<object>>> CreateInvestment([FromBody] CreateInvestmentRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.FamilyMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var inv = new Investment
         {
             FamilyMemberId = req.FamilyMemberId, AssetType = req.AssetType,
@@ -158,6 +164,8 @@ public sealed class WealthController : BaseApiController
     [HttpPut("investments/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateInvestment(Guid id, [FromBody] CreateInvestmentRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyMembers, req.FamilyMemberId, ct))
+            return BadRequestData<object>("Invalid family member reference.");
         var inv = await _db.Investments.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (inv is null) return NotFoundData<object>("Investment not found.");
         inv.FamilyMemberId = req.FamilyMemberId;
@@ -173,6 +181,16 @@ public sealed class WealthController : BaseApiController
         inv.Notes = req.Notes?.Trim();
         await _db.SaveChangesAsync(ct);
         return OkData<object>(new { inv.Id }, "Investment updated.");
+    }
+
+    [HttpPost("investments/{id:guid}/reveal")]
+    [EnableRateLimiting("SensitivePolicy")]
+    public async Task<ActionResult<ApiResponse<object>>> RevealInvestment(Guid id, CancellationToken ct)
+    {
+        var inv = await _db.Investments.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct);
+        if (inv is null) return NotFoundData<object>("Investment not found.");
+        await _audit.LogAsync(AuditAction.Reveal, "wealth", nameof(Investment), id.ToString(), cancellationToken: ct);
+        return OkData<object>(new { inv.Id, inv.FolioOrAccountRef, inv.Notes });
     }
 
     [HttpDelete("investments/{id:guid}")]

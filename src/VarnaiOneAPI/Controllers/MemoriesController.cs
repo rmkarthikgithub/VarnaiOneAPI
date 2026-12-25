@@ -97,6 +97,8 @@ public sealed class MemoriesController : BaseApiController
     [HttpPost("items")]
     public async Task<ActionResult<ApiResponse<object>>> CreateMemory([FromBody] SaveMemoryRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyTrips, req.TripId, ct))
+            return BadRequestData<object>("Invalid trip reference.");
         var item = new MemoryItem
         {
             TripId = req.TripId, MemoryDate = req.MemoryDate, Title = req.Title.Trim(),
@@ -111,6 +113,8 @@ public sealed class MemoriesController : BaseApiController
     [HttpPut("items/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> UpdateMemory(Guid id, [FromBody] SaveMemoryRequest req, CancellationToken ct)
     {
+        if (!await ExistsInTenantAsync(_db.FamilyTrips, req.TripId, ct))
+            return BadRequestData<object>("Invalid trip reference.");
         var item = await _db.MemoryItems.FirstOrDefaultAsync(m => m.Id == id, ct);
         if (item is null) return NotFoundData<object>("Memory not found.");
         item.TripId = req.TripId;

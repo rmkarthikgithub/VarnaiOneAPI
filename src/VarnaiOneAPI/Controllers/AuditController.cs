@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VarnaiOne.Application.Common.Interfaces;
 using VarnaiOne.Application.Common.Models;
+using VarnaiOneAPI.Security;
 
 namespace VarnaiOneAPI.Controllers;
 
+[Authorize(Policy = AuthPolicies.FamilyAdminOnly)]
 [Route("api/[controller]")]
 [Route("api/v1/[controller]")]
 public sealed class AuditController : BaseApiController

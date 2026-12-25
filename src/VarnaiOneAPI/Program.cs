@@ -110,9 +110,28 @@ try
     var requireFamilyTenantPolicy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
         .RequireAssertion(ctx =>
-            !string.IsNullOrWhiteSpace(ctx.User.FindFirst(CustomClaimTypes.FamilyId)?.Value)
-            || !string.IsNullOrWhiteSpace(ctx.User.FindFirst("family_id")?.Value)
-            || !string.IsNullOrWhiteSpace(ctx.User.FindFirst("familyId")?.Value))
+        {
+            // Explicitly block customer/online-lead and delivery-only ecosystem tokens
+            var scope = ctx.User.FindFirst(CustomClaimTypes.AppScope)?.Value;
+            if (string.Equals(scope, "VarnaiFresh", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var role = ctx.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value?.Trim() ?? string.Empty;
+            if (string.Equals(role, "Customer", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, "Delivery", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, "DeliveryBoy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, "Delivery Partner", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return !string.IsNullOrWhiteSpace(ctx.User.FindFirst(CustomClaimTypes.FamilyId)?.Value)
+                || !string.IsNullOrWhiteSpace(ctx.User.FindFirst("family_id")?.Value)
+                || !string.IsNullOrWhiteSpace(ctx.User.FindFirst("familyId")?.Value);
+        })
+        .Build();
+
+    var familyAdminOnlyPolicy = new AuthorizationPolicyBuilder()
+        .Combine(requireFamilyTenantPolicy)
+        .RequireRole("Admin", "Administrator", "SuperAdmin", "Super Admin")
         .Build();
 
     builder.Services.AddAuthorizationBuilder()
@@ -120,9 +139,7 @@ try
         .SetFallbackPolicy(authenticatedPolicy)
         .AddPolicy(AuthPolicies.FamilyMemberAccess, authenticatedPolicy)
         .AddPolicy(AuthPolicies.RequireFamilyTenant, requireFamilyTenantPolicy)
-        .AddPolicy(AuthPolicies.FamilyAdminOnly, policy => policy
-            .RequireAuthenticatedUser()
-            .RequireRole("Admin", "Administrator", "SuperAdmin", "Super Admin"));
+        .AddPolicy(AuthPolicies.FamilyAdminOnly, familyAdminOnlyPolicy);
 
     // 7. Rate Limiting
     builder.Services.AddRateLimiter(options =>
@@ -189,6 +206,7 @@ try
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 2;
         options.KnownProxies.Add(IPAddress.Loopback);
         options.KnownProxies.Add(IPAddress.IPv6Loopback);
     });
