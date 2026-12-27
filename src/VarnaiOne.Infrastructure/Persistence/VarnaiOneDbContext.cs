@@ -80,6 +80,8 @@ public sealed class VarnaiOneDbContext : DbContext, IVarnaiOneDbContext
     // wealth
     public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
     public DbSet<Investment> Investments => Set<Investment>();
+    public DbSet<ChitFund> ChitFunds => Set<ChitFund>();
+    public DbSet<ChitFundPayment> ChitFundPayments => Set<ChitFundPayment>();
 
     // vehicles
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();

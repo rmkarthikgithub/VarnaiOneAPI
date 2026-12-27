@@ -90,6 +90,8 @@ public interface IVarnaiOneDbContext
     // wealth
     DbSet<BankAccount> BankAccounts { get; }
     DbSet<Investment> Investments { get; }
+    DbSet<ChitFund> ChitFunds { get; }
+    DbSet<ChitFundPayment> ChitFundPayments { get; }
 
     // vehicles
     DbSet<Vehicle> Vehicles { get; }

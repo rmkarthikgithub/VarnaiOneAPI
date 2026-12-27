@@ -74,6 +74,17 @@ public sealed class AlertAggregatorService : IAlertAggregatorService
         foreach (var i in investments)
             AddIfDue($"inv:{i.Id}", "wealth", "Investment Maturity", $"{i.InstitutionOrPlatform} ({i.AssetType})", "Maturity approaching", i.MaturityDate!.Value, i.CurrentValue, i.Id);
 
+        // 4b. Local Chit Fund Monthly Due Dates
+        var chitPayments = await _db.ChitFundPayments.AsNoTracking()
+            .Include(p => p.ChitFund)
+            .Where(p => p.ChitFund.Status == ChitFundStatus.Active && !p.IsPaid && p.DueDate <= cutoff)
+            .ToListAsync(cancellationToken);
+        foreach (var p in chitPayments)
+        {
+            var tag = p.IsAgentMonth ? "Agent Month" : $"Month #{p.MonthNumber}/{p.ChitFund.TotalMonths}";
+            AddIfDue($"chit:{p.Id}", "chit-funds", "Chit Fund Due", $"{p.ChitFund.ChitName} ({tag})", $"Share saved: ₹{p.ShareAmount:N0}", p.DueDate, p.PayableAmount, p.ChitFundId);
+        }
+
         // 5. Vehicle Insurance / PUC / Service
         var vehicles = await _db.Vehicles.AsNoTracking().ToListAsync(cancellationToken);
         foreach (var v in vehicles)

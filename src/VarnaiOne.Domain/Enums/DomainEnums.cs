@@ -100,6 +100,19 @@ public enum CreditCardStatementStatus
     Paid = 4
 }
 
+public enum ChitShareMethod
+{
+    AllMembers = 1,
+    RemainingMembers = 2
+}
+
+public enum ChitFundStatus
+{
+    Active = 1,
+    Completed = 2,
+    Closed = 3
+}
+
 public enum InsurancePolicyType
 {
     Health = 1,

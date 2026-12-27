@@ -393,6 +393,42 @@ public sealed class InvestmentConfig : IEntityTypeConfiguration<Investment>
     }
 }
 
+public sealed class ChitFundConfig : IEntityTypeConfiguration<ChitFund>
+{
+    public void Configure(EntityTypeBuilder<ChitFund> b)
+    {
+        b.ToTable("ChitFunds", "wealth");
+        b.Property(x => x.ChitName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.OrganizerName).HasMaxLength(150);
+        b.Property(x => x.OrganizerPhone).HasMaxLength(25);
+        b.Property(x => x.TotalChitValue).HasPrecision(16, 2);
+        b.Property(x => x.BaseMonthlyAmount).HasPrecision(14, 2);
+        b.Property(x => x.ShareMethod).HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.MyTakenAmount).HasPrecision(16, 2);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Notes).HasMaxLength(2048); // Encrypted
+        b.HasOne(x => x.FamilyMember).WithMany().HasForeignKey(x => x.FamilyMemberId);
+        b.HasIndex(x => new { x.FamilyId, x.Status });
+    }
+}
+
+public sealed class ChitFundPaymentConfig : IEntityTypeConfiguration<ChitFundPayment>
+{
+    public void Configure(EntityTypeBuilder<ChitFundPayment> b)
+    {
+        b.ToTable("ChitFundPayments", "wealth");
+        b.Property(x => x.WinnerName).HasMaxLength(150);
+        b.Property(x => x.CallAmount).HasPrecision(14, 2);
+        b.Property(x => x.PayoutAmount).HasPrecision(16, 2);
+        b.Property(x => x.ShareAmount).HasPrecision(14, 2);
+        b.Property(x => x.PayableAmount).HasPrecision(14, 2);
+        b.Property(x => x.PaidAmount).HasPrecision(14, 2);
+        b.Property(x => x.Notes).HasMaxLength(500);
+        b.HasOne(x => x.ChitFund).WithMany(c => c.Payments).HasForeignKey(x => x.ChitFundId);
+        b.HasIndex(x => new { x.FamilyId, x.ChitFundId, x.MonthNumber }).IsUnique().HasFilter("[IsDeleted] = 0");
+    }
+}
+
 // =========================================================================
 // Schema 6: vehicles
 // =========================================================================
