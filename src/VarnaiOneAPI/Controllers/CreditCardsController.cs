@@ -73,6 +73,7 @@ public sealed class CreditCardsController : BaseApiController
                 c.MonthlyEmiAmount,
                 c.MinimumAmountDue,
                 c.CurrentDueDate,
+                nextDueDate = c.CurrentDueDate ?? ComputeNextDueDate(c.DueDay),
                 c.LastStatementDate,
                 c.RewardPoints,
                 c.Status,
@@ -87,6 +88,9 @@ public sealed class CreditCardsController : BaseApiController
                     latest.MonthlyEmiAmount,
                     latest.PaidAmount,
                     latest.Status,
+                    isMinimumPaid = latest.Status is CreditCardStatementStatus.MinimumPaid or CreditCardStatementStatus.Paid
+                        || (latest.MinimumAmountDue > 0 && latest.PaidAmount >= latest.MinimumAmountDue),
+                    isBillPaid = latest.Status == CreditCardStatementStatus.Paid,
                     latest.SourceFileName
                 }
             };
@@ -239,6 +243,10 @@ public sealed class CreditCardsController : BaseApiController
                 s.CreditLimitSnapshot,
                 s.AvailableCreditSnapshot,
                 s.Status,
+                isMinimumPaid = s.Status == CreditCardStatementStatus.MinimumPaid
+                    || s.Status == CreditCardStatementStatus.Paid
+                    || (s.MinimumAmountDue > 0 && s.PaidAmount >= s.MinimumAmountDue),
+                isBillPaid = s.Status == CreditCardStatementStatus.Paid,
                 s.SourceFileName,
                 s.ParsedSummaryJson,
                 s.Notes
@@ -261,7 +269,11 @@ public sealed class CreditCardsController : BaseApiController
         string? SourceFileName = null,
         IReadOnlyList<ParsedCreditCardEmiItem>? EmiItems = null,
         string? Notes = null,
-        bool UpdateCardSnapshot = true);
+        bool UpdateCardSnapshot = true,
+        bool? IsBillPaid = null,
+        bool? IsMinimumPaid = null,
+        decimal? PaidAmount = null,
+        DateOnly? PaidDate = null);
 
     [HttpPost("{cardId:guid}/statements")]
     public async Task<ActionResult<ApiResponse<object>>> CreateStatement(
@@ -271,6 +283,12 @@ public sealed class CreditCardsController : BaseApiController
     {
         var card = await _db.CreditCards.FirstOrDefaultAsync(c => c.Id == cardId, ct);
         if (card is null) return NotFoundData<object>("Credit card not found.");
+
+        var totalDue = Math.Max(0m, req.TotalAmountDue);
+        var minDue = Math.Max(0m, req.MinimumAmountDue);
+        var dueDate = req.PaymentDueDate ?? ComputeDueDateForStatement(req.StatementDate, card.DueDay);
+
+        var (status, paidAmount, paidDate) = ResolveInitialStatus(totalDue, minDue, req.IsBillPaid, req.IsMinimumPaid, req.PaidAmount, req.PaidDate);
 
         var summaryJson = req.EmiItems is { Count: > 0 }
             ? JsonSerializer.Serialize(new { emiItems = req.EmiItems })
@@ -282,13 +300,15 @@ public sealed class CreditCardsController : BaseApiController
             StatementDate = req.StatementDate,
             BillingPeriodStart = req.BillingPeriodStart,
             BillingPeriodEnd = req.BillingPeriodEnd,
-            PaymentDueDate = req.PaymentDueDate,
-            TotalAmountDue = Math.Max(0m, req.TotalAmountDue),
-            MinimumAmountDue = Math.Max(0m, req.MinimumAmountDue),
+            PaymentDueDate = dueDate,
+            TotalAmountDue = totalDue,
+            MinimumAmountDue = minDue,
             MonthlyEmiAmount = Math.Max(0m, req.MonthlyEmiAmount),
+            PaidAmount = paidAmount,
+            PaidDate = paidDate,
             CreditLimitSnapshot = req.CreditLimitSnapshot,
             AvailableCreditSnapshot = req.AvailableCreditSnapshot,
-            Status = req.TotalAmountDue <= 0m ? CreditCardStatementStatus.Paid : CreditCardStatementStatus.Unpaid,
+            Status = status,
             SourceFileName = req.SourceFileName?.Trim(),
             ParsedSummaryJson = summaryJson,
             Notes = req.Notes?.Trim()
@@ -298,21 +318,128 @@ public sealed class CreditCardsController : BaseApiController
 
         if (req.UpdateCardSnapshot && (card.LastStatementDate is null || req.StatementDate >= card.LastStatementDate))
         {
-            card.TotalOutstanding = Math.Max(0m, req.TotalAmountDue);
-            card.MinimumAmountDue = Math.Max(0m, req.MinimumAmountDue);
+            card.TotalOutstanding = Math.Max(0m, totalDue - paidAmount);
+            card.MinimumAmountDue = status is CreditCardStatementStatus.Paid or CreditCardStatementStatus.MinimumPaid
+                ? 0m
+                : Math.Max(0m, minDue - paidAmount);
             card.MonthlyEmiAmount = Math.Max(0m, req.MonthlyEmiAmount);
             card.LastStatementDate = req.StatementDate;
-            if (req.PaymentDueDate.HasValue)
-            {
-                card.CurrentDueDate = req.PaymentDueDate.Value;
-                card.DueDay = Math.Clamp(req.PaymentDueDate.Value.Day, 1, 31);
-            }
+            card.CurrentDueDate = dueDate;
             if (req.CreditLimitSnapshot is > 0)
                 card.CreditLimit = req.CreditLimitSnapshot.Value;
         }
 
         await _db.SaveChangesAsync(ct);
-        return CreatedData<object>(new { stmt.Id, card.TotalOutstanding, card.MinimumAmountDue, card.MonthlyEmiAmount }, "Monthly statement saved.");
+        return CreatedData<object>(new { stmt.Id, stmt.PaymentDueDate, stmt.Status, card.TotalOutstanding, card.MinimumAmountDue, card.MonthlyEmiAmount }, "Monthly bill saved.");
+    }
+
+    [HttpPut("statements/{statementId:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateStatement(
+        Guid statementId,
+        [FromBody] SaveStatementRequest req,
+        CancellationToken ct)
+    {
+        var stmt = await _db.CreditCardStatements
+            .Include(s => s.CreditCard)
+            .FirstOrDefaultAsync(s => s.Id == statementId, ct);
+        if (stmt is null) return NotFoundData<object>("Statement not found.");
+
+        var totalDue = Math.Max(0m, req.TotalAmountDue);
+        var minDue = Math.Max(0m, req.MinimumAmountDue);
+        var dueDate = req.PaymentDueDate ?? ComputeDueDateForStatement(req.StatementDate, stmt.CreditCard.DueDay);
+
+        stmt.StatementDate = req.StatementDate;
+        stmt.BillingPeriodStart = req.BillingPeriodStart;
+        stmt.BillingPeriodEnd = req.BillingPeriodEnd;
+        stmt.PaymentDueDate = dueDate;
+        stmt.TotalAmountDue = totalDue;
+        stmt.MinimumAmountDue = minDue;
+        stmt.MonthlyEmiAmount = Math.Max(0m, req.MonthlyEmiAmount);
+        if (req.CreditLimitSnapshot.HasValue) stmt.CreditLimitSnapshot = req.CreditLimitSnapshot;
+        if (req.AvailableCreditSnapshot.HasValue) stmt.AvailableCreditSnapshot = req.AvailableCreditSnapshot;
+        if (req.Notes is not null) stmt.Notes = req.Notes.Trim();
+
+        if (req.IsBillPaid.HasValue || req.IsMinimumPaid.HasValue || req.PaidAmount.HasValue)
+        {
+            var (status, paidAmount, paidDate) = ResolveInitialStatus(totalDue, minDue, req.IsBillPaid, req.IsMinimumPaid, req.PaidAmount ?? stmt.PaidAmount, req.PaidDate ?? stmt.PaidDate);
+            stmt.Status = status;
+            stmt.PaidAmount = paidAmount;
+            stmt.PaidDate = paidDate;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        await RecalculateCardSnapshotAsync(stmt.CreditCard, ct);
+
+        return OkData<object>(new { stmt.Id, stmt.Status, stmt.PaidAmount, cardOutstanding = stmt.CreditCard.TotalOutstanding }, "Monthly bill updated.");
+    }
+
+    public sealed record ToggleStatementStatusRequest(string Action, DateOnly? PaidDate = null);
+
+    [HttpPost("statements/{statementId:guid}/toggle-status")]
+    public async Task<ActionResult<ApiResponse<object>>> ToggleStatementStatus(
+        Guid statementId,
+        [FromBody] ToggleStatementStatusRequest req,
+        CancellationToken ct)
+    {
+        var stmt = await _db.CreditCardStatements
+            .Include(s => s.CreditCard)
+            .FirstOrDefaultAsync(s => s.Id == statementId, ct);
+        if (stmt is null) return NotFoundData<object>("Statement not found.");
+
+        var today = req.PaidDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var action = req.Action?.Trim().ToLowerInvariant();
+
+        if (action == "toggle_paid")
+        {
+            if (stmt.Status == CreditCardStatementStatus.Paid)
+            {
+                stmt.Status = CreditCardStatementStatus.Unpaid;
+                stmt.PaidAmount = 0m;
+                stmt.PaidDate = null;
+            }
+            else
+            {
+                stmt.Status = CreditCardStatementStatus.Paid;
+                stmt.PaidAmount = stmt.TotalAmountDue;
+                stmt.PaidDate = today;
+            }
+        }
+        else if (action == "toggle_min_paid")
+        {
+            var minAlreadyPaid = stmt.Status is CreditCardStatementStatus.MinimumPaid or CreditCardStatementStatus.Paid
+                || (stmt.MinimumAmountDue > 0 && stmt.PaidAmount >= stmt.MinimumAmountDue);
+
+            if (minAlreadyPaid)
+            {
+                stmt.Status = CreditCardStatementStatus.Unpaid;
+                stmt.PaidAmount = 0m;
+                stmt.PaidDate = null;
+            }
+            else
+            {
+                stmt.PaidAmount = stmt.MinimumAmountDue;
+                stmt.PaidDate = today;
+                stmt.Status = stmt.TotalAmountDue > 0 && stmt.MinimumAmountDue >= stmt.TotalAmountDue
+                    ? CreditCardStatementStatus.Paid
+                    : CreditCardStatementStatus.MinimumPaid;
+            }
+        }
+        else
+        {
+            return BadRequestData<object>("Action must be 'toggle_paid' or 'toggle_min_paid'.");
+        }
+
+        await _db.SaveChangesAsync(ct);
+        await RecalculateCardSnapshotAsync(stmt.CreditCard, ct);
+
+        return OkData<object>(new
+        {
+            stmt.Id,
+            stmt.Status,
+            stmt.PaidAmount,
+            stmt.PaidDate,
+            cardOutstanding = stmt.CreditCard.TotalOutstanding
+        }, "Bill status updated.");
     }
 
     public sealed record PayStatementRequest(DateOnly PaidDate, decimal PaidAmount, string? Notes = null);
@@ -331,8 +458,7 @@ public sealed class CreditCardsController : BaseApiController
             .FirstOrDefaultAsync(s => s.Id == statementId, ct);
         if (stmt is null) return NotFoundData<object>("Statement not found.");
 
-        var previousPaid = stmt.PaidAmount;
-        var newTotalPaid = previousPaid + req.PaidAmount;
+        var newTotalPaid = stmt.PaidAmount + req.PaidAmount;
         stmt.PaidAmount = newTotalPaid;
         stmt.PaidDate = req.PaidDate;
         if (!string.IsNullOrWhiteSpace(req.Notes))
@@ -344,18 +470,9 @@ public sealed class CreditCardsController : BaseApiController
                 ? CreditCardStatementStatus.MinimumPaid
                 : CreditCardStatementStatus.PartialPaid;
 
-        // Reduce card's current outstanding balance by this payment increment
-        stmt.CreditCard.TotalOutstanding = Math.Max(0m, stmt.CreditCard.TotalOutstanding - req.PaidAmount);
-        if (stmt.Status == CreditCardStatementStatus.Paid)
-        {
-            stmt.CreditCard.MinimumAmountDue = 0m;
-        }
-        else if (stmt.Status == CreditCardStatementStatus.MinimumPaid)
-        {
-            stmt.CreditCard.MinimumAmountDue = 0m;
-        }
-
         await _db.SaveChangesAsync(ct);
+        await RecalculateCardSnapshotAsync(stmt.CreditCard, ct);
+
         return OkData<object>(new
         {
             stmt.Id,
@@ -368,12 +485,99 @@ public sealed class CreditCardsController : BaseApiController
     [HttpDelete("statements/{statementId:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> DeleteStatement(Guid statementId, CancellationToken ct)
     {
-        var stmt = await _db.CreditCardStatements.FirstOrDefaultAsync(s => s.Id == statementId, ct);
+        var stmt = await _db.CreditCardStatements
+            .Include(s => s.CreditCard)
+            .FirstOrDefaultAsync(s => s.Id == statementId, ct);
         if (stmt is null) return NotFoundData<object>("Statement not found.");
 
+        var card = stmt.CreditCard;
         _db.CreditCardStatements.Remove(stmt);
         await _db.SaveChangesAsync(ct);
+        await RecalculateCardSnapshotAsync(card, ct);
         return OkData<object>(new { statementId }, "Statement removed.");
+    }
+
+    private async Task RecalculateCardSnapshotAsync(CreditCard card, CancellationToken ct)
+    {
+        var latest = await _db.CreditCardStatements.AsNoTracking()
+            .Where(s => s.CreditCardId == card.Id)
+            .OrderByDescending(s => s.StatementDate)
+            .FirstOrDefaultAsync(ct);
+
+        if (latest is null)
+        {
+            card.TotalOutstanding = 0m;
+            card.MinimumAmountDue = 0m;
+            card.MonthlyEmiAmount = 0m;
+            card.LastStatementDate = null;
+            card.CurrentDueDate = ComputeNextDueDate(card.DueDay);
+        }
+        else
+        {
+            card.LastStatementDate = latest.StatementDate;
+            card.TotalOutstanding = Math.Max(0m, latest.TotalAmountDue - latest.PaidAmount);
+            card.MonthlyEmiAmount = latest.MonthlyEmiAmount;
+            card.MinimumAmountDue = latest.Status is CreditCardStatementStatus.Paid or CreditCardStatementStatus.MinimumPaid
+                ? 0m
+                : Math.Max(0m, latest.MinimumAmountDue - latest.PaidAmount);
+            card.CurrentDueDate = latest.PaymentDueDate ?? ComputeDueDateForStatement(latest.StatementDate, card.DueDay);
+        }
+
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private static (CreditCardStatementStatus Status, decimal PaidAmount, DateOnly? PaidDate) ResolveInitialStatus(
+        decimal totalDue,
+        decimal minDue,
+        bool? isBillPaid,
+        bool? isMinimumPaid,
+        decimal? paidAmount,
+        DateOnly? paidDate)
+    {
+        var today = paidDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        if (isBillPaid == true || totalDue <= 0m)
+            return (CreditCardStatementStatus.Paid, Math.Max(totalDue, paidAmount ?? 0m), today);
+
+        if (isMinimumPaid == true)
+        {
+            var paid = Math.Max(minDue, paidAmount ?? 0m);
+            var st = totalDue > 0 && paid >= totalDue
+                ? CreditCardStatementStatus.Paid
+                : CreditCardStatementStatus.MinimumPaid;
+            return (st, paid, today);
+        }
+
+        if (paidAmount is > 0m)
+        {
+            var st = paidAmount.Value >= totalDue
+                ? CreditCardStatementStatus.Paid
+                : minDue > 0 && paidAmount.Value >= minDue
+                    ? CreditCardStatementStatus.MinimumPaid
+                    : CreditCardStatementStatus.PartialPaid;
+            return (st, paidAmount.Value, today);
+        }
+
+        return (CreditCardStatementStatus.Unpaid, 0m, null);
+    }
+
+    private static DateOnly ComputeDueDateForStatement(DateOnly statementDate, int dueDay)
+    {
+        var clampedTarget = statementDate;
+        if (dueDay <= statementDate.Day)
+            clampedTarget = new DateOnly(statementDate.Year, statementDate.Month, 1).AddMonths(1);
+
+        var day = Math.Clamp(dueDay, 1, DateTime.DaysInMonth(clampedTarget.Year, clampedTarget.Month));
+        return new DateOnly(clampedTarget.Year, clampedTarget.Month, day);
+    }
+
+    private static DateOnly ComputeNextDueDate(int dueDay)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var target = dueDay >= today.Day
+            ? today
+            : new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+        var day = Math.Clamp(dueDay, 1, DateTime.DaysInMonth(target.Year, target.Month));
+        return new DateOnly(target.Year, target.Month, day);
     }
 
     // ─── PDF Monthly Bill Parser ───────────────────────────────────────────────
