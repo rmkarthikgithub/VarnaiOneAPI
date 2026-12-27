@@ -25,11 +25,17 @@ public sealed class LoansController : BaseApiController
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<object>>> GetLoans(CancellationToken ct)
+    public async Task<ActionResult<ApiResponse<object>>> GetLoans([FromQuery] Guid? familyMemberId, CancellationToken ct)
     {
-        var loans = await _db.LoanAccounts.AsNoTracking()
+        var query = _db.LoanAccounts.AsNoTracking()
             .Include(l => l.FamilyMember)
             .Include(l => l.GoldLoanDetail)
+            .AsQueryable();
+
+        if (familyMemberId.HasValue)
+            query = query.Where(l => l.FamilyMemberId == familyMemberId.Value);
+
+        var loans = await query
             .OrderBy(l => l.Status).ThenBy(l => l.EmiDueDay)
             .ToListAsync(ct);
 
@@ -169,15 +175,21 @@ public sealed class LoansController : BaseApiController
     }
 
     [HttpGet("emis/monthly")]
-    public async Task<ActionResult<ApiResponse<object>>> GetMonthlyEmis([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+    public async Task<ActionResult<ApiResponse<object>>> GetMonthlyEmis([FromQuery] int year, [FromQuery] int month, [FromQuery] Guid? familyMemberId, CancellationToken ct)
     {
         var start = new DateOnly(year, month, 1);
         var end = start.AddMonths(1).AddDays(-1);
-        var emis = await _db.EmiPayments.AsNoTracking()
+        var query = _db.EmiPayments.AsNoTracking()
             .Include(e => e.LoanAccount)
-            .Where(e => e.DueDate >= start && e.DueDate <= end)
+            .ThenInclude(l => l.FamilyMember)
+            .Where(e => e.DueDate >= start && e.DueDate <= end);
+
+        if (familyMemberId.HasValue)
+            query = query.Where(e => e.LoanAccount.FamilyMemberId == familyMemberId.Value);
+
+        var emis = await query
             .OrderBy(e => e.DueDate)
-            .Select(e => new { e.Id, e.LoanAccountId, lenderName = e.LoanAccount.LenderName, loanType = e.LoanAccount.LoanType, e.InstallmentNumber, e.DueDate, e.EmiAmount, e.PrincipalComponent, e.InterestComponent, e.PaidDate, e.PaidAmount, e.PrepaymentAmount, e.Status })
+            .Select(e => new { e.Id, e.LoanAccountId, memberName = e.LoanAccount.FamilyMember != null ? e.LoanAccount.FamilyMember.Name : null, lenderName = e.LoanAccount.LenderName, loanType = e.LoanAccount.LoanType, e.InstallmentNumber, e.DueDate, e.EmiAmount, e.PrincipalComponent, e.InterestComponent, e.PaidDate, e.PaidAmount, e.PrepaymentAmount, e.Status })
             .ToListAsync(ct);
 
         return OkData<object>(new

@@ -51,3 +51,38 @@ public interface IFcmNotificationService
         Dictionary<string, string>? data = null,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record ParsedCreditCardEmiItem(
+    string Description,
+    decimal Amount,
+    string? TenureHint = null);
+
+public sealed record ParsedCreditCardBillResult(
+    bool Success,
+    bool RequiresPassword,
+    string? ErrorMessage,
+    string? DetectedBank,
+    string? CardLast4,
+    DateOnly? StatementDate,
+    DateOnly? BillingPeriodStart,
+    DateOnly? BillingPeriodEnd,
+    DateOnly? PaymentDueDate,
+    decimal? TotalAmountDue,
+    decimal? MinimumAmountDue,
+    decimal? MonthlyEmiTotal,
+    decimal? CreditLimit,
+    decimal? AvailableCredit,
+    IReadOnlyList<ParsedCreditCardEmiItem> EmiItems,
+    IReadOnlyList<string> Warnings,
+    string Confidence,
+    int PageCount,
+    string? MatchedLinesPreview);
+
+public interface ICreditCardBillParser
+{
+    Task<ParsedCreditCardBillResult> ParseAsync(
+        Stream pdfStream,
+        string fileName,
+        string? password = null,
+        CancellationToken cancellationToken = default);
+}

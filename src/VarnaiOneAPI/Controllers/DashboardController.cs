@@ -36,6 +36,9 @@ public sealed class DashboardController : BaseApiController
         var propertyTotal = await _db.Properties.AsNoTracking().SumAsync(p => p.CurrentEstimatedValue ?? p.PurchasePrice ?? 0m, ct);
         var vehicleResaleTotal = await _db.Vehicles.AsNoTracking().SumAsync(v => v.EstimatedResalePrice ?? 0m, ct);
         var loanLiability = await _db.LoanAccounts.AsNoTracking().Where(l => l.Status == LoanStatus.Active).SumAsync(l => (decimal?)l.OutstandingBalance, ct) ?? 0m;
+        var creditCardOutstanding = await _db.CreditCards.AsNoTracking().Where(c => c.Status == CreditCardStatus.Active).SumAsync(c => (decimal?)c.TotalOutstanding, ct) ?? 0m;
+        var creditCardMonthlyEmi = await _db.CreditCards.AsNoTracking().Where(c => c.Status == CreditCardStatus.Active).SumAsync(c => (decimal?)c.MonthlyEmiAmount, ct) ?? 0m;
+        var creditCardMinDue = await _db.CreditCards.AsNoTracking().Where(c => c.Status == CreditCardStatus.Active).SumAsync(c => (decimal?)c.MinimumAmountDue, ct) ?? 0m;
 
         var monthExpenseTotal = await _db.Expenses.AsNoTracking()
             .Where(e => e.ExpenseDate >= monthStart && e.ExpenseDate <= monthEnd)
@@ -50,9 +53,9 @@ public sealed class DashboardController : BaseApiController
             .Select(b => (decimal?)b.PlannedAmount)
             .FirstOrDefaultAsync(ct) ?? 0m;
 
-        var monthlyEmiCommitment = await _db.LoanAccounts.AsNoTracking()
+        var monthlyEmiCommitment = (await _db.LoanAccounts.AsNoTracking()
             .Where(l => l.Status == LoanStatus.Active)
-            .SumAsync(l => (decimal?)l.EmiAmount, ct) ?? 0m;
+            .SumAsync(l => (decimal?)l.EmiAmount, ct) ?? 0m) + creditCardMonthlyEmi;
 
         var netLentOut = await _db.LendTransactions.AsNoTracking()
             .Where(l => l.Type == LendTransactionType.Lent && l.Status != LendStatus.Settled)
@@ -94,7 +97,7 @@ public sealed class DashboardController : BaseApiController
         var upcomingAlerts = await _alertAggregator.GetUpcomingAlertsAsync(30, ct);
 
         var totalAssets = bankTotal + investmentTotal + propertyTotal + vehicleResaleTotal + netLentOut;
-        var totalLiabilities = loanLiability + netBorrowed;
+        var totalLiabilities = loanLiability + creditCardOutstanding + netBorrowed;
 
         return OkData<object>(new
         {
@@ -106,6 +109,9 @@ public sealed class DashboardController : BaseApiController
             propertyValue = propertyTotal,
             vehicleValue = vehicleResaleTotal,
             outstandingLoans = loanLiability,
+            creditCardOutstanding,
+            creditCardMonthlyEmi,
+            creditCardMinDue,
             netLentOut,
             netBorrowed,
             monthlyExpenses = monthExpenseTotal,

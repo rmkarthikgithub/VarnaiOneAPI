@@ -288,6 +288,45 @@ public sealed class EmiPaymentConfig : IEntityTypeConfiguration<EmiPayment>
     }
 }
 
+public sealed class CreditCardConfig : IEntityTypeConfiguration<CreditCard>
+{
+    public void Configure(EntityTypeBuilder<CreditCard> b)
+    {
+        b.ToTable("CreditCards", "loans");
+        b.Property(x => x.BankName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.CardName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.CardLast4).HasMaxLength(8).IsRequired();
+        b.Property(x => x.CreditLimit).HasPrecision(16, 2);
+        b.Property(x => x.TotalOutstanding).HasPrecision(16, 2);
+        b.Property(x => x.MonthlyEmiAmount).HasPrecision(14, 2);
+        b.Property(x => x.MinimumAmountDue).HasPrecision(14, 2);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Notes).HasMaxLength(2048); // Encrypted
+        b.HasOne(x => x.FamilyMember).WithMany().HasForeignKey(x => x.FamilyMemberId);
+        b.HasIndex(x => new { x.FamilyId, x.Status, x.CurrentDueDate });
+    }
+}
+
+public sealed class CreditCardStatementConfig : IEntityTypeConfiguration<CreditCardStatement>
+{
+    public void Configure(EntityTypeBuilder<CreditCardStatement> b)
+    {
+        b.ToTable("CreditCardStatements", "loans");
+        b.Property(x => x.TotalAmountDue).HasPrecision(16, 2);
+        b.Property(x => x.MinimumAmountDue).HasPrecision(14, 2);
+        b.Property(x => x.MonthlyEmiAmount).HasPrecision(14, 2);
+        b.Property(x => x.PaidAmount).HasPrecision(16, 2);
+        b.Property(x => x.CreditLimitSnapshot).HasPrecision(16, 2);
+        b.Property(x => x.AvailableCreditSnapshot).HasPrecision(16, 2);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.SourceFileName).HasMaxLength(260);
+        b.Property(x => x.ParsedSummaryJson).HasColumnType("nvarchar(max)");
+        b.Property(x => x.Notes).HasMaxLength(1000);
+        b.HasOne(x => x.CreditCard).WithMany(c => c.Statements).HasForeignKey(x => x.CreditCardId);
+        b.HasIndex(x => new { x.FamilyId, x.CreditCardId, x.StatementDate });
+    }
+}
+
 // =========================================================================
 // Schema 4: insurance
 // =========================================================================

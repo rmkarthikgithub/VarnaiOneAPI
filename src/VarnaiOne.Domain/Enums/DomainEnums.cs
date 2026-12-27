@@ -85,6 +85,21 @@ public enum EmiPaymentStatus
     Skipped = 4
 }
 
+public enum CreditCardStatus
+{
+    Active = 1,
+    Blocked = 2,
+    Closed = 3
+}
+
+public enum CreditCardStatementStatus
+{
+    Unpaid = 1,
+    MinimumPaid = 2,
+    PartialPaid = 3,
+    Paid = 4
+}
+
 public enum InsurancePolicyType
 {
     Health = 1,

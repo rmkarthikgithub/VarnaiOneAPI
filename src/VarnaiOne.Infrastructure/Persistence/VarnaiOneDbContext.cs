@@ -71,6 +71,8 @@ public sealed class VarnaiOneDbContext : DbContext, IVarnaiOneDbContext
     public DbSet<LoanAccount> LoanAccounts => Set<LoanAccount>();
     public DbSet<GoldLoanDetail> GoldLoanDetails => Set<GoldLoanDetail>();
     public DbSet<EmiPayment> EmiPayments => Set<EmiPayment>();
+    public DbSet<CreditCard> CreditCards => Set<CreditCard>();
+    public DbSet<CreditCardStatement> CreditCardStatements => Set<CreditCardStatement>();
 
     // insurance
     public DbSet<InsurancePolicy> InsurancePolicies => Set<InsurancePolicy>();

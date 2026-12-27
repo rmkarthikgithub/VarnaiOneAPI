@@ -47,6 +47,18 @@ public sealed class AlertAggregatorService : IAlertAggregatorService
         foreach (var g in goldLoans)
             AddIfDue($"gold:{g.Id}", "loans", "Gold Loan Renewal", $"{g.LoanAccount.LenderName} Gold Renewal", $"{g.PledgedGoldWeightGrams:0.##}g {g.GoldPurity}", g.RenewalOrMaturityDate, g.ValuationAmount, g.LoanAccountId);
 
+        // 2b. Credit Card Payment Due Dates
+        var creditCards = await _db.CreditCards.AsNoTracking()
+            .Include(c => c.FamilyMember)
+            .Where(c => c.Status == CreditCardStatus.Active && c.TotalOutstanding > 0 && c.CurrentDueDate != null && c.CurrentDueDate <= cutoff)
+            .ToListAsync(cancellationToken);
+        foreach (var c in creditCards)
+        {
+            var holder = c.FamilyMember is null ? string.Empty : $" · {c.FamilyMember.Name}";
+            var sub = $"Min due ₹{c.MinimumAmountDue:N0} · EMI ₹{c.MonthlyEmiAmount:N0}{holder}";
+            AddIfDue($"cc:{c.Id}", "loans", "Credit Card Bill Due", $"{c.BankName} {c.CardName} (•••• {c.CardLast4})", sub, c.CurrentDueDate!.Value, c.TotalOutstanding, c.Id);
+        }
+
         // 3. Insurance Renewals
         var policies = await _db.InsurancePolicies.AsNoTracking()
             .Include(p => p.InsuredMember)

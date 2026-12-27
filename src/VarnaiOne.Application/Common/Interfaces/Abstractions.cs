@@ -81,6 +81,8 @@ public interface IVarnaiOneDbContext
     DbSet<LoanAccount> LoanAccounts { get; }
     DbSet<GoldLoanDetail> GoldLoanDetails { get; }
     DbSet<EmiPayment> EmiPayments { get; }
+    DbSet<CreditCard> CreditCards { get; }
+    DbSet<CreditCardStatement> CreditCardStatements { get; }
 
     // insurance
     DbSet<InsurancePolicy> InsurancePolicies { get; }

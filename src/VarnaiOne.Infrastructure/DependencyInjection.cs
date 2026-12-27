@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<IVarnaiOneDbContext>(sp => sp.GetRequiredService<VarnaiOneDbContext>());
         services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddScoped<IEmiCalculatorService, EmiCalculatorService>();
+        services.AddScoped<ICreditCardBillParser, PdfCreditCardBillParser>();
         services.AddScoped<IExportService, ExportService>();
         services.AddScoped<IAlertAggregatorService, AlertAggregatorService>();
         services.AddScoped<IFcmNotificationService, FcmNotificationService>();
