@@ -182,6 +182,24 @@ public sealed class MonthlyBudgetItemConfig : IEntityTypeConfiguration<MonthlyBu
     }
 }
 
+public sealed class MonthlySubscriptionConfig : IEntityTypeConfiguration<MonthlySubscription>
+{
+    public void Configure(EntityTypeBuilder<MonthlySubscription> b)
+    {
+        b.ToTable("MonthlySubscriptions", "finance");
+        b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Category).HasMaxLength(40).IsRequired();
+        b.Property(x => x.Provider).HasMaxLength(150);
+        b.Property(x => x.Amount).HasPrecision(14, 2);
+        b.Property(x => x.BillingDay).HasDefaultValue(1).IsRequired();
+        b.Property(x => x.PaymentMode).HasMaxLength(50);
+        b.Property(x => x.IsAutoPay).HasDefaultValue(false).IsRequired();
+        b.Property(x => x.IsActive).HasDefaultValue(true).IsRequired();
+        b.Property(x => x.Notes).HasMaxLength(500);
+        b.HasIndex(x => new { x.FamilyId, x.IsActive, x.Category });
+    }
+}
+
 public sealed class LendTransactionConfig : IEntityTypeConfiguration<LendTransaction>
 {
     public void Configure(EntityTypeBuilder<LendTransaction> b)

@@ -63,6 +63,7 @@ public sealed class VarnaiOneDbContext : DbContext, IVarnaiOneDbContext
     public DbSet<Purchase> Purchases => Set<Purchase>();
     public DbSet<MonthlyBudget> MonthlyBudgets => Set<MonthlyBudget>();
     public DbSet<MonthlyBudgetItem> MonthlyBudgetItems => Set<MonthlyBudgetItem>();
+    public DbSet<MonthlySubscription> MonthlySubscriptions => Set<MonthlySubscription>();
     public DbSet<LendTransaction> LendTransactions => Set<LendTransaction>();
     public DbSet<LendRepayment> LendRepayments => Set<LendRepayment>();
 

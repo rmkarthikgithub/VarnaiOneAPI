@@ -129,3 +129,26 @@ public sealed class LendRepayment : BaseEntity
     public string? PaymentMode { get; set; }
     public string? Notes { get; set; }
 }
+
+/// <summary>
+/// Recurring monthly subscription &amp; fixed online/bill spending template
+/// (e.g., Gemini monthly plan, mobile recharge, internet bill, OTT, cloud, other spendings)
+/// that posts idempotently into finance.Expenses.
+/// </summary>
+public sealed class MonthlySubscription : BaseEntity
+{
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// AiPlan, MobileRecharge, Internet, Online, Ott, Other
+    /// </summary>
+    public string Category { get; set; } = "Online";
+
+    public string? Provider { get; set; }
+    public decimal Amount { get; set; }
+    public int BillingDay { get; set; } = 1;
+    public string? PaymentMode { get; set; }
+    public bool IsAutoPay { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string? Notes { get; set; }
+}

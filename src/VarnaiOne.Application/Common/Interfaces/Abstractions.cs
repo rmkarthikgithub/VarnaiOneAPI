@@ -73,6 +73,7 @@ public interface IVarnaiOneDbContext
     DbSet<Purchase> Purchases { get; }
     DbSet<MonthlyBudget> MonthlyBudgets { get; }
     DbSet<MonthlyBudgetItem> MonthlyBudgetItems { get; }
+    DbSet<MonthlySubscription> MonthlySubscriptions { get; }
     DbSet<LendTransaction> LendTransactions { get; }
     DbSet<LendRepayment> LendRepayments { get; }
 

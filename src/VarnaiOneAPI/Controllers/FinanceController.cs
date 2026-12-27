@@ -757,17 +757,28 @@ public sealed class FinanceController : BaseApiController
             .OrderByDescending(l => l.TransactionDate)
             .Select(l => new
             {
-                l.Id, l.PersonName, l.PersonPhone, l.Type, l.PrincipalAmount, l.PaidAmount,
-                balance = l.PrincipalAmount - l.PaidAmount,
-                l.TransactionDate, l.DueDate, l.InterestRatePercent, l.Status, l.Notes,
+                l.Id,
+                l.PersonName,
+                l.PersonPhone,
+                l.Type,
+                l.PrincipalAmount,
+                paidAmount = l.Repayments.Sum(r => r.Amount),
+                balance = l.PrincipalAmount - l.Repayments.Sum(r => r.Amount),
+                l.TransactionDate,
+                l.DueDate,
+                l.InterestRatePercent,
+                status = l.Repayments.Sum(r => r.Amount) >= l.PrincipalAmount
+                    ? LendStatus.Settled
+                    : (l.Repayments.Sum(r => r.Amount) > 0 ? LendStatus.Partial : LendStatus.Open),
+                l.Notes,
                 repayments = l.Repayments.Select(r => new { r.Id, r.PaymentDate, r.Amount, r.PaymentMode, r.Notes })
             })
             .ToListAsync(ct);
 
         return OkData<object>(new
         {
-            totalLentOutstanding = items.Where(i => i.Type == LendTransactionType.Lent && i.Status != LendStatus.Settled).Sum(i => i.balance),
-            totalBorrowedOutstanding = items.Where(i => i.Type == LendTransactionType.Borrowed && i.Status != LendStatus.Settled).Sum(i => i.balance),
+            totalLentOutstanding = items.Where(i => i.Type == LendTransactionType.Lent && i.status != LendStatus.Settled).Sum(i => Math.Max(0m, i.balance)),
+            totalBorrowedOutstanding = items.Where(i => i.Type == LendTransactionType.Borrowed && i.status != LendStatus.Settled).Sum(i => Math.Max(0m, i.balance)),
             items
         });
     }
@@ -802,23 +813,88 @@ public sealed class FinanceController : BaseApiController
     {
         if (req.Amount <= 0) return BadRequestData<object>("Repayment amount must be positive.");
 
-        var txn = await _db.LendTransactions.FirstOrDefaultAsync(l => l.Id == id, ct);
+        var txn = await _db.LendTransactions
+            .Include(l => l.Repayments)
+            .FirstOrDefaultAsync(l => l.Id == id, ct);
         if (txn is null) return NotFoundData<object>("Transaction not found.");
 
-        _db.LendRepayments.Add(new LendRepayment
+        // Calculate existing sum BEFORE calling Add(), because EF Core relationship fix-up
+        // immediately appends the newly added entity to txn.Repayments.
+        var existingPaid = txn.Repayments.Sum(r => r.Amount);
+        var remaining = Math.Max(0m, txn.PrincipalAmount - existingPaid);
+        if (req.Amount > remaining)
+            return BadRequestData<object>($"Repayment amount (₹{req.Amount:N2}) exceeds remaining balance (₹{remaining:N2}).");
+
+        var rep = new LendRepayment
         {
             LendTransactionId = txn.Id,
             PaymentDate = req.PaymentDate,
             Amount = req.Amount,
-            PaymentMode = req.PaymentMode?.Trim(),
+            PaymentMode = string.IsNullOrWhiteSpace(req.PaymentMode) ? "UPI" : req.PaymentMode.Trim(),
             Notes = req.Notes?.Trim()
-        });
+        };
+        _db.LendRepayments.Add(rep);
 
-        txn.PaidAmount += req.Amount;
-        txn.Status = txn.PaidAmount >= txn.PrincipalAmount ? LendStatus.Settled : LendStatus.Partial;
+        txn.PaidAmount = existingPaid + req.Amount;
+        txn.Status = txn.PaidAmount >= txn.PrincipalAmount
+            ? LendStatus.Settled
+            : (txn.PaidAmount > 0 ? LendStatus.Partial : LendStatus.Open);
 
         await _db.SaveChangesAsync(ct);
-        return OkData<object>(new { txn.Id, txn.PaidAmount, txn.Status }, "Repayment recorded.");
+        return OkData<object>(new { txn.Id, repaymentId = rep.Id, txn.PaidAmount, balance = txn.PrincipalAmount - txn.PaidAmount, txn.Status }, "Repayment recorded.");
+    }
+
+    [HttpPut("lend/{id:guid}/repayments/{repaymentId:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateRepayment(Guid id, Guid repaymentId, [FromBody] AddRepaymentRequest req, CancellationToken ct)
+    {
+        if (req.Amount <= 0) return BadRequestData<object>("Repayment amount must be positive.");
+
+        var txn = await _db.LendTransactions
+            .Include(l => l.Repayments)
+            .FirstOrDefaultAsync(l => l.Id == id, ct);
+        if (txn is null) return NotFoundData<object>("Transaction not found.");
+
+        var rep = txn.Repayments.FirstOrDefault(r => r.Id == repaymentId);
+        if (rep is null) return NotFoundData<object>("Repayment entry not found.");
+
+        var otherPaid = txn.Repayments.Where(r => r.Id != repaymentId).Sum(r => r.Amount);
+        var maxAllowed = Math.Max(0m, txn.PrincipalAmount - otherPaid);
+        if (req.Amount > maxAllowed)
+            return BadRequestData<object>($"Repayment amount (₹{req.Amount:N2}) exceeds allowed balance (₹{maxAllowed:N2}).");
+
+        rep.PaymentDate = req.PaymentDate;
+        rep.Amount = req.Amount;
+        rep.PaymentMode = string.IsNullOrWhiteSpace(req.PaymentMode) ? "UPI" : req.PaymentMode.Trim();
+        rep.Notes = req.Notes?.Trim();
+
+        txn.PaidAmount = otherPaid + req.Amount;
+        txn.Status = txn.PaidAmount >= txn.PrincipalAmount
+            ? LendStatus.Settled
+            : (txn.PaidAmount > 0 ? LendStatus.Partial : LendStatus.Open);
+
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { txn.Id, repaymentId = rep.Id, txn.PaidAmount, balance = txn.PrincipalAmount - txn.PaidAmount, txn.Status }, "Repayment updated.");
+    }
+
+    [HttpDelete("lend/{id:guid}/repayments/{repaymentId:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteRepayment(Guid id, Guid repaymentId, CancellationToken ct)
+    {
+        var txn = await _db.LendTransactions
+            .Include(l => l.Repayments)
+            .FirstOrDefaultAsync(l => l.Id == id, ct);
+        if (txn is null) return NotFoundData<object>("Transaction not found.");
+
+        var rep = txn.Repayments.FirstOrDefault(r => r.Id == repaymentId);
+        if (rep is null) return NotFoundData<object>("Repayment entry not found.");
+
+        _db.LendRepayments.Remove(rep);
+        txn.PaidAmount = txn.Repayments.Where(r => r.Id != repaymentId).Sum(r => r.Amount);
+        txn.Status = txn.PaidAmount >= txn.PrincipalAmount
+            ? LendStatus.Settled
+            : (txn.PaidAmount > 0 ? LendStatus.Partial : LendStatus.Open);
+
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { txn.Id, txn.PaidAmount, balance = txn.PrincipalAmount - txn.PaidAmount, txn.Status }, "Repayment removed.");
     }
 
     [HttpPut("lend/{id:guid}")]
@@ -849,6 +925,258 @@ public sealed class FinanceController : BaseApiController
         _db.LendTransactions.Remove(txn);
         await _db.SaveChangesAsync(ct);
         return OkData<object>(new { id }, "Transaction removed.");
+    }
+
+    // ─── Monthly Subscriptions (Online, Mobile Recharge, Internet, AI Plans, Other) ─
+    [HttpGet("subscriptions")]
+    public async Task<ActionResult<ApiResponse<object>>> GetSubscriptions(
+        [FromQuery] int? year = null,
+        [FromQuery] int? month = null,
+        [FromQuery] string? category = null,
+        CancellationToken ct = default)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var y = year ?? today.Year;
+        var m = Math.Clamp(month ?? today.Month, 1, 12);
+        var monthTag = $"{y:D4}-{m:D2}";
+
+        var allSubs = await _db.MonthlySubscriptions.AsNoTracking()
+            .OrderByDescending(s => s.IsActive)
+            .ThenBy(s => s.BillingDay)
+            .ThenBy(s => s.Name)
+            .ToListAsync(ct);
+
+        var monthRefPrefix = "SUB:";
+        var monthRefSuffix = $":{monthTag}";
+        var postedExpenses = await _db.Expenses.AsNoTracking()
+            .Where(e => e.ReferenceId != null
+                        && e.ReferenceId.StartsWith(monthRefPrefix)
+                        && e.ReferenceId.EndsWith(monthRefSuffix))
+            .Select(e => new { e.Id, e.ReferenceId, e.ExpenseDate, e.Amount })
+            .ToListAsync(ct);
+
+        var postedMap = postedExpenses
+            .GroupBy(e => e.ReferenceId!)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var enriched = allSubs.Select(s =>
+        {
+            var refKey = $"SUB:{s.Id}:{monthTag}";
+            var hasPosted = postedMap.TryGetValue(refKey, out var exp);
+            return new
+            {
+                s.Id,
+                s.Name,
+                s.Category,
+                s.Provider,
+                s.Amount,
+                s.BillingDay,
+                s.PaymentMode,
+                s.IsAutoPay,
+                s.IsActive,
+                s.Notes,
+                isPostedThisMonth = hasPosted,
+                postedExpenseId = hasPosted ? (Guid?)exp!.Id : null,
+                postedDate = hasPosted ? (DateOnly?)exp!.ExpenseDate : null,
+                postedAmount = hasPosted ? (decimal?)exp!.Amount : null
+            };
+        }).ToList();
+
+        var filtered = (!string.IsNullOrWhiteSpace(category) && !category.Equals("All", StringComparison.OrdinalIgnoreCase))
+            ? enriched.Where(x => x.Category.Equals(category, StringComparison.OrdinalIgnoreCase)).ToList()
+            : enriched;
+
+        var activeAll = enriched.Where(x => x.IsActive).ToList();
+
+        return OkData<object>(new
+        {
+            year = y,
+            month = m,
+            totalMonthlyActive = activeAll.Sum(x => x.Amount),
+            activeCount = activeAll.Count,
+            postedCount = activeAll.Count(x => x.isPostedThisMonth),
+            pendingCount = activeAll.Count(x => !x.isPostedThisMonth),
+            postedAmount = activeAll.Where(x => x.isPostedThisMonth).Sum(x => x.postedAmount ?? x.Amount),
+            pendingAmount = activeAll.Where(x => !x.isPostedThisMonth).Sum(x => x.Amount),
+            autoPayCount = activeAll.Count(x => x.IsAutoPay),
+            byCategory = activeAll
+                .GroupBy(x => x.Category)
+                .Select(g => new { category = g.Key, total = g.Sum(x => x.Amount), count = g.Count() })
+                .OrderByDescending(x => x.total)
+                .ToList(),
+            items = filtered
+        });
+    }
+
+    public sealed record SaveSubscriptionRequest(
+        string Name, string Category, string? Provider, decimal Amount,
+        int BillingDay, string? PaymentMode, bool IsAutoPay, bool IsActive,
+        string? Notes, bool PostToCurrentMonth = false, int? Year = null, int? Month = null);
+
+    [HttpPost("subscriptions")]
+    public async Task<ActionResult<ApiResponse<object>>> CreateSubscription([FromBody] SaveSubscriptionRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Name) || req.Amount <= 0)
+            return BadRequestData<object>("Subscription name and positive amount are required.");
+
+        var sub = new MonthlySubscription
+        {
+            Name = req.Name.Trim(),
+            Category = string.IsNullOrWhiteSpace(req.Category) ? "Online" : req.Category.Trim(),
+            Provider = req.Provider?.Trim(),
+            Amount = req.Amount,
+            BillingDay = Math.Clamp(req.BillingDay, 1, 28),
+            PaymentMode = string.IsNullOrWhiteSpace(req.PaymentMode) ? "UPI" : req.PaymentMode.Trim(),
+            IsAutoPay = req.IsAutoPay,
+            IsActive = req.IsActive,
+            Notes = req.Notes?.Trim()
+        };
+        _db.MonthlySubscriptions.Add(sub);
+        await _db.SaveChangesAsync(ct);
+
+        Guid? postedExpenseId = null;
+        if (req.PostToCurrentMonth && sub.IsActive)
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var y = req.Year ?? today.Year;
+            var m = Math.Clamp(req.Month ?? today.Month, 1, 12);
+            postedExpenseId = await PostSingleSubscriptionExpenseAsync(sub, y, m, ct);
+        }
+
+        return CreatedData<object>(new { sub.Id, postedExpenseId }, postedExpenseId.HasValue
+            ? "Subscription saved and added to monthly expenses."
+            : "Subscription saved.");
+    }
+
+    [HttpPut("subscriptions/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateSubscription(Guid id, [FromBody] SaveSubscriptionRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Name) || req.Amount <= 0)
+            return BadRequestData<object>("Subscription name and positive amount are required.");
+
+        var sub = await _db.MonthlySubscriptions.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (sub is null) return NotFoundData<object>("Subscription not found.");
+
+        sub.Name = req.Name.Trim();
+        sub.Category = string.IsNullOrWhiteSpace(req.Category) ? "Online" : req.Category.Trim();
+        sub.Provider = req.Provider?.Trim();
+        sub.Amount = req.Amount;
+        sub.BillingDay = Math.Clamp(req.BillingDay, 1, 28);
+        sub.PaymentMode = string.IsNullOrWhiteSpace(req.PaymentMode) ? "UPI" : req.PaymentMode.Trim();
+        sub.IsAutoPay = req.IsAutoPay;
+        sub.IsActive = req.IsActive;
+        sub.Notes = req.Notes?.Trim();
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { sub.Id }, "Subscription updated.");
+    }
+
+    [HttpDelete("subscriptions/{id:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteSubscription(Guid id, CancellationToken ct)
+    {
+        var sub = await _db.MonthlySubscriptions.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (sub is null) return NotFoundData<object>();
+        _db.MonthlySubscriptions.Remove(sub);
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { id }, "Subscription removed.");
+    }
+
+    [HttpPost("subscriptions/{id:guid}/post-expense")]
+    public async Task<ActionResult<ApiResponse<object>>> PostSubscriptionToExpense(
+        Guid id,
+        [FromQuery] int? year = null,
+        [FromQuery] int? month = null,
+        CancellationToken ct = default)
+    {
+        var sub = await _db.MonthlySubscriptions.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (sub is null) return NotFoundData<object>("Subscription not found.");
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var y = year ?? today.Year;
+        var m = Math.Clamp(month ?? today.Month, 1, 12);
+        var expenseId = await PostSingleSubscriptionExpenseAsync(sub, y, m, ct);
+        if (!expenseId.HasValue)
+            return OkData<object>(new { posted = false }, "Already posted to this month's expenses.");
+
+        return OkData<object>(new { posted = true, expenseId }, $"Added '{sub.Name}' to {new DateOnly(y, m, 1):MMM yyyy} expenses.");
+    }
+
+    [HttpPost("subscriptions/sync-expenses")]
+    public async Task<ActionResult<ApiResponse<object>>> SyncAllSubscriptionsToExpenses(
+        [FromQuery] int? year = null,
+        [FromQuery] int? month = null,
+        CancellationToken ct = default)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var y = year ?? today.Year;
+        var m = Math.Clamp(month ?? today.Month, 1, 12);
+
+        var activeSubs = await _db.MonthlySubscriptions
+            .Where(s => s.IsActive)
+            .ToListAsync(ct);
+
+        var added = 0;
+        var totalAdded = 0m;
+        foreach (var sub in activeSubs)
+        {
+            var expenseId = await PostSingleSubscriptionExpenseAsync(sub, y, m, ct);
+            if (expenseId.HasValue)
+            {
+                added++;
+                totalAdded += sub.Amount;
+            }
+        }
+
+        return OkData<object>(
+            new { added, totalAmount = totalAdded, year = y, month = m },
+            added > 0
+                ? $"Synced {added} subscription(s) totaling ₹{totalAdded:N2} into monthly expenses."
+                : "All active subscriptions are already added to this month's expenses.");
+    }
+
+    private async Task<Guid?> PostSingleSubscriptionExpenseAsync(MonthlySubscription sub, int year, int month, CancellationToken ct)
+    {
+        var monthTag = $"{year:D4}-{month:D2}";
+        var refKey = $"SUB:{sub.Id}:{monthTag}";
+        var alreadyPosted = await _db.Expenses.AnyAsync(e => e.ReferenceId == refKey, ct);
+        if (alreadyPosted) return null;
+
+        var typeName = sub.Name.Trim();
+        var normalized = NormalizeName(typeName);
+        var expenseType = await _db.ExpenseTypes.FirstOrDefaultAsync(t => t.NormalizedName == normalized, ct);
+        if (expenseType is null)
+        {
+            expenseType = new ExpenseType
+            {
+                Name = typeName,
+                NormalizedName = normalized,
+                Category = sub.Category,
+                UsageCount = 0,
+                IsActive = true
+            };
+            _db.ExpenseTypes.Add(expenseType);
+        }
+        else if (!expenseType.IsActive)
+        {
+            expenseType.IsActive = true;
+        }
+        expenseType.UsageCount += 1;
+
+        var day = Math.Clamp(sub.BillingDay, 1, DateTime.DaysInMonth(year, month));
+        var expense = new Expense
+        {
+            ExpenseType = expenseType,
+            Amount = sub.Amount,
+            ExpenseDate = new DateOnly(year, month, day),
+            FrequencyType = ExpenseFrequencyType.Monthly,
+            PaymentMode = string.IsNullOrWhiteSpace(sub.PaymentMode) ? "UPI" : sub.PaymentMode,
+            ReferenceId = refKey,
+            Notes = string.IsNullOrWhiteSpace(sub.Provider)
+                ? $"Monthly subscription ({sub.Category})" + (string.IsNullOrWhiteSpace(sub.Notes) ? "" : $" · {sub.Notes}")
+                : $"{sub.Provider} ({sub.Category})" + (string.IsNullOrWhiteSpace(sub.Notes) ? "" : $" · {sub.Notes}")
+        };
+        _db.Expenses.Add(expense);
+        await _db.SaveChangesAsync(ct);
+        return expense.Id;
     }
 
     private static string NormalizeName(string input) =>

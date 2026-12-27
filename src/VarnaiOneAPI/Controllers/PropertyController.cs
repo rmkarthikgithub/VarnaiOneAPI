@@ -35,7 +35,7 @@ public sealed class PropertyController : BaseApiController
                 leases = p.Leases.Select(l => new
                 {
                     l.Id, l.TenantName, l.TenantPhone, l.LeaseStartDate, l.LeaseEndDate,
-                    l.SecurityDeposit, l.MonthlyRent, l.RentDueDay, l.Status
+                    l.SecurityDeposit, l.MonthlyRent, l.RentDueDay, l.Status, l.Notes
                 }),
                 recentTransactions = p.Transactions.Take(12).Select(t => new
                 {
@@ -152,6 +152,41 @@ public sealed class PropertyController : BaseApiController
         item.Notes = req.Notes?.Trim();
         await _db.SaveChangesAsync(ct);
         return OkData<object>(new { item.Id }, "Property updated.");
+    }
+
+    public sealed record UpdateLeaseRequest(
+        string TenantName, string? TenantPhone, string? TenantIdRef,
+        DateOnly LeaseStartDate, DateOnly? LeaseEndDate, decimal SecurityDeposit,
+        decimal MonthlyRent, int RentDueDay, LeaseStatus Status, string? Notes);
+
+    [HttpPut("{propertyId:guid}/leases/{leaseId:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> UpdateLease(Guid propertyId, Guid leaseId, [FromBody] UpdateLeaseRequest req, CancellationToken ct)
+    {
+        var lease = await _db.PropertyLeases.FirstOrDefaultAsync(l => l.Id == leaseId && l.PropertyId == propertyId, ct);
+        if (lease is null) return NotFoundData<object>("Lease not found.");
+
+        lease.TenantName = req.TenantName.Trim();
+        lease.TenantPhone = req.TenantPhone?.Trim();
+        if (req.TenantIdRef is not null) lease.TenantIdRef = req.TenantIdRef.Trim();
+        lease.LeaseStartDate = req.LeaseStartDate;
+        lease.LeaseEndDate = req.LeaseEndDate;
+        lease.SecurityDeposit = req.SecurityDeposit;
+        lease.MonthlyRent = req.MonthlyRent;
+        lease.RentDueDay = Math.Clamp(req.RentDueDay, 1, 28);
+        lease.Status = req.Status;
+        lease.Notes = req.Notes?.Trim();
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { lease.Id }, "Lease updated.");
+    }
+
+    [HttpDelete("{propertyId:guid}/leases/{leaseId:guid}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteLease(Guid propertyId, Guid leaseId, CancellationToken ct)
+    {
+        var lease = await _db.PropertyLeases.FirstOrDefaultAsync(l => l.Id == leaseId && l.PropertyId == propertyId, ct);
+        if (lease is null) return NotFoundData<object>("Lease not found.");
+        _db.PropertyLeases.Remove(lease);
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { leaseId }, "Lease removed.");
     }
 
     [HttpDelete("{id:guid}")]

@@ -93,17 +93,30 @@ public sealed class AlertsController : BaseApiController
     }
 
     [HttpGet("reminders")]
-    public async Task<ActionResult<ApiResponse<object>>> GetReminders([FromQuery] bool includeCompleted = false, CancellationToken ct = default)
+    public async Task<ActionResult<ApiResponse<object>>> GetReminders(
+        [FromQuery] bool includeCompleted = false,
+        [FromQuery] string? category = null,
+        [FromQuery] string? sourceModule = null,
+        [FromQuery] Guid? sourceEntityId = null,
+        CancellationToken ct = default)
     {
         var query = _db.Reminders.AsNoTracking().AsQueryable();
         if (!includeCompleted) query = query.Where(r => !r.IsCompleted);
+        if (!string.IsNullOrWhiteSpace(category) && !category.Equals("All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(r => r.Category == category);
+        if (!string.IsNullOrWhiteSpace(sourceModule))
+            query = query.Where(r => r.SourceModule == sourceModule);
+        if (sourceEntityId.HasValue)
+            query = query.Where(r => r.SourceEntityId == sourceEntityId.Value);
+
         var items = await query.OrderBy(r => r.IsCompleted).ThenBy(r => r.TargetDate).ToListAsync(ct);
         return OkData<object>(items);
     }
 
     public sealed record SaveReminderRequest(
         string Title, string? Description, DateOnly TargetDate, int RemindBeforeDays,
-        bool IsRecurring, RecurrenceInterval RecurrenceInterval, string Category, Guid? MemberId);
+        bool IsRecurring, RecurrenceInterval RecurrenceInterval, string Category, Guid? MemberId,
+        string? SourceModule = null, Guid? SourceEntityId = null);
 
     [HttpPost("reminders")]
     public async Task<ActionResult<ApiResponse<object>>> CreateReminder([FromBody] SaveReminderRequest req, CancellationToken ct)
@@ -116,11 +129,13 @@ public sealed class AlertsController : BaseApiController
             TargetDate = req.TargetDate, RemindBeforeDays = Math.Clamp(req.RemindBeforeDays, 0, 90),
             IsRecurring = req.IsRecurring, RecurrenceInterval = req.RecurrenceInterval,
             Category = string.IsNullOrWhiteSpace(req.Category) ? "General" : req.Category.Trim(),
-            SourceModule = "alerts", MemberId = req.MemberId
+            SourceModule = string.IsNullOrWhiteSpace(req.SourceModule) ? "followup" : req.SourceModule.Trim().ToLowerInvariant(),
+            SourceEntityId = req.SourceEntityId,
+            MemberId = req.MemberId
         };
         _db.Reminders.Add(r);
         await _db.SaveChangesAsync(ct);
-        return CreatedData<object>(new { r.Id }, "Reminder created.");
+        return CreatedData<object>(new { r.Id, r.SourceModule, r.SourceEntityId }, "Follow-up / reminder created.");
     }
 
     [HttpPut("reminders/{id:guid}")]
@@ -137,9 +152,29 @@ public sealed class AlertsController : BaseApiController
         r.IsRecurring = req.IsRecurring;
         r.RecurrenceInterval = req.RecurrenceInterval;
         r.Category = string.IsNullOrWhiteSpace(req.Category) ? "General" : req.Category.Trim();
+        if (!string.IsNullOrWhiteSpace(req.SourceModule))
+            r.SourceModule = req.SourceModule.Trim().ToLowerInvariant();
+        if (req.SourceEntityId.HasValue)
+            r.SourceEntityId = req.SourceEntityId;
         r.MemberId = req.MemberId;
         await _db.SaveChangesAsync(ct);
-        return OkData<object>(new { r.Id }, "Reminder updated.");
+        return OkData<object>(new { r.Id }, "Follow-up / reminder updated.");
+    }
+
+    [HttpPost("reminders/{id:guid}/snooze")]
+    public async Task<ActionResult<ApiResponse<object>>> SnoozeReminder(
+        Guid id,
+        [FromQuery] int days = 3,
+        CancellationToken ct = default)
+    {
+        var r = await _db.Reminders.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (r is null) return NotFoundData<object>();
+        var baseDate = r.TargetDate < DateOnly.FromDateTime(DateTime.UtcNow)
+            ? DateOnly.FromDateTime(DateTime.UtcNow)
+            : r.TargetDate;
+        r.TargetDate = baseDate.AddDays(Math.Clamp(days, 1, 90));
+        await _db.SaveChangesAsync(ct);
+        return OkData<object>(new { r.Id, r.TargetDate }, $"Follow-up snoozed to {r.TargetDate:dd MMM yyyy}.");
     }
 
     [HttpDelete("reminders/{id:guid}")]

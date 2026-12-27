@@ -34,6 +34,7 @@ public sealed class DashboardController : BaseApiController
         var bankTotal = await _db.BankAccounts.AsNoTracking().SumAsync(b => (decimal?)b.CurrentBalance, ct) ?? 0m;
         var investmentTotal = await _db.Investments.AsNoTracking().Where(i => i.Status == InvestmentStatus.Active).SumAsync(i => (decimal?)i.CurrentValue, ct) ?? 0m;
         var propertyTotal = await _db.Properties.AsNoTracking().SumAsync(p => p.CurrentEstimatedValue ?? p.PurchasePrice ?? 0m, ct);
+        var vehicleResaleTotal = await _db.Vehicles.AsNoTracking().SumAsync(v => v.EstimatedResalePrice ?? 0m, ct);
         var loanLiability = await _db.LoanAccounts.AsNoTracking().Where(l => l.Status == LoanStatus.Active).SumAsync(l => (decimal?)l.OutstandingBalance, ct) ?? 0m;
 
         var monthExpenseTotal = await _db.Expenses.AsNoTracking()
@@ -92,7 +93,7 @@ public sealed class DashboardController : BaseApiController
 
         var upcomingAlerts = await _alertAggregator.GetUpcomingAlertsAsync(30, ct);
 
-        var totalAssets = bankTotal + investmentTotal + propertyTotal + netLentOut;
+        var totalAssets = bankTotal + investmentTotal + propertyTotal + vehicleResaleTotal + netLentOut;
         var totalLiabilities = loanLiability + netBorrowed;
 
         return OkData<object>(new
@@ -103,6 +104,7 @@ public sealed class DashboardController : BaseApiController
             bankBalance = bankTotal,
             investmentValue = investmentTotal,
             propertyValue = propertyTotal,
+            vehicleValue = vehicleResaleTotal,
             outstandingLoans = loanLiability,
             netLentOut,
             netBorrowed,
