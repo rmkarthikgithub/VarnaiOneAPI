@@ -22,7 +22,8 @@ if [ -n "$SA_PASS" ]; then
 
     for sql_file in \
         /root/001_InitialCreate_VarnaiOne.sql \
-        /root/002_AddMonthlyBudgetItems.sql; do
+        /root/002_AddMonthlyBudgetItems.sql \
+        /root/003_AddMonthlySubscriptions.sql; do
         if [ -f "$sql_file" ]; then
             base_name=$(basename "$sql_file")
             echo "Applying $base_name to $DB_NAME ..."
