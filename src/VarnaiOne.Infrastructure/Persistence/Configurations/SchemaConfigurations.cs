@@ -403,6 +403,7 @@ public sealed class ChitFundConfig : IEntityTypeConfiguration<ChitFund>
         b.Property(x => x.OrganizerPhone).HasMaxLength(25);
         b.Property(x => x.TotalChitValue).HasPrecision(16, 2);
         b.Property(x => x.BaseMonthlyAmount).HasPrecision(14, 2);
+        b.Property(x => x.PaymentIntervalMonths).HasDefaultValue(1).IsRequired();
         b.Property(x => x.ShareMethod).HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.MyTakenAmount).HasPrecision(16, 2);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
@@ -576,6 +577,49 @@ public sealed class PropertyTransactionConfig : IEntityTypeConfiguration<Propert
         b.Property(x => x.Notes).HasMaxLength(1000);
         b.HasOne(x => x.Property).WithMany(p => p.Transactions).HasForeignKey(x => x.PropertyId);
         b.HasOne(x => x.Lease).WithMany(l => l.Transactions).HasForeignKey(x => x.LeaseId);
+    }
+}
+
+public sealed class ConstructionProjectConfig : IEntityTypeConfiguration<ConstructionProject>
+{
+    public void Configure(EntityTypeBuilder<ConstructionProject> b)
+    {
+        b.ToTable("ConstructionProjects", "property");
+        b.Property(x => x.ProjectName).HasMaxLength(180).IsRequired();
+        b.Property(x => x.ProjectType).HasConversion<string>().HasMaxLength(40);
+        b.Property(x => x.Location).HasMaxLength(300);
+        b.Property(x => x.ContractorName).HasMaxLength(150);
+        b.Property(x => x.ContractorPhone).HasMaxLength(25);
+        b.Property(x => x.EngineerOrArchitect).HasMaxLength(150);
+        b.Property(x => x.AreaSqFt).HasPrecision(12, 2);
+        b.Property(x => x.BudgetAmount).HasPrecision(16, 2);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Notes).HasMaxLength(2000);
+        b.HasOne(x => x.Property).WithMany().HasForeignKey(x => x.PropertyId);
+        b.HasIndex(x => new { x.FamilyId, x.Status });
+    }
+}
+
+public sealed class ConstructionExpenseConfig : IEntityTypeConfiguration<ConstructionExpense>
+{
+    public void Configure(EntityTypeBuilder<ConstructionExpense> b)
+    {
+        b.ToTable("ConstructionExpenses", "property");
+        b.Property(x => x.Category).HasMaxLength(60).IsRequired();
+        b.Property(x => x.Stage).HasMaxLength(80);
+        b.Property(x => x.Description).HasMaxLength(250).IsRequired();
+        b.Property(x => x.VendorOrWorker).HasMaxLength(150);
+        b.Property(x => x.Quantity).HasPrecision(12, 3);
+        b.Property(x => x.Unit).HasMaxLength(30);
+        b.Property(x => x.UnitRate).HasPrecision(14, 2);
+        b.Property(x => x.Amount).HasPrecision(16, 2);
+        b.Property(x => x.PaidAmount).HasPrecision(16, 2);
+        b.Property(x => x.PaymentMode).HasMaxLength(40);
+        b.Property(x => x.PaidBy).HasMaxLength(80);
+        b.Property(x => x.BillNumber).HasMaxLength(80);
+        b.Property(x => x.Notes).HasMaxLength(1000);
+        b.HasOne(x => x.Project).WithMany(p => p.Expenses).HasForeignKey(x => x.ProjectId);
+        b.HasIndex(x => new { x.FamilyId, x.ProjectId, x.ExpenseDate });
     }
 }
 

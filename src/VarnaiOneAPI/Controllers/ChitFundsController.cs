@@ -68,6 +68,7 @@ public sealed class ChitFundsController : BaseApiController
                 c.BaseMonthlyAmount,
                 c.ShareMethod,
                 c.StartDate,
+                c.PaymentIntervalMonths,
                 c.DueDay,
                 c.MyTakenMonthNumber,
                 c.MyTakenAmount,
@@ -109,6 +110,7 @@ public sealed class ChitFundsController : BaseApiController
         ChitShareMethod ShareMethod,
         DateOnly StartDate,
         int DueDay = 5,
+        int PaymentIntervalMonths = 1,
         int? MyTakenMonthNumber = null,
         decimal? MyTakenAmount = null,
         ChitFundStatus Status = ChitFundStatus.Active,
@@ -146,6 +148,7 @@ public sealed class ChitFundsController : BaseApiController
             BaseMonthlyAmount = baseAmount,
             ShareMethod = req.ShareMethod,
             StartDate = req.StartDate,
+            PaymentIntervalMonths = Math.Clamp(req.PaymentIntervalMonths, 1, 60),
             DueDay = Math.Clamp(req.DueDay, 1, 31),
             MyTakenMonthNumber = req.MyTakenMonthNumber,
             MyTakenAmount = req.MyTakenAmount,
@@ -163,7 +166,7 @@ public sealed class ChitFundsController : BaseApiController
             {
                 ChitFund = chit,
                 MonthNumber = m,
-                DueDate = ComputeOccurrenceDueDate(chit.StartDate, m - 1, chit.DueDay),
+                DueDate = ComputeOccurrenceDueDate(chit.StartDate, (m - 1) * chit.PaymentIntervalMonths, chit.DueDay),
                 IsAgentMonth = isAgent,
                 WinnerName = isAgent ? (string.IsNullOrWhiteSpace(chit.OrganizerName) ? "Agent" : chit.OrganizerName) : null,
                 IsTakenByMe = !isAgent && chit.MyTakenMonthNumber == m,
@@ -215,6 +218,7 @@ public sealed class ChitFundsController : BaseApiController
             : Math.Round(req.TotalChitValue / req.MemberCount, 2);
         chit.ShareMethod = req.ShareMethod;
         chit.StartDate = req.StartDate;
+        chit.PaymentIntervalMonths = Math.Clamp(req.PaymentIntervalMonths, 1, 60);
         chit.DueDay = Math.Clamp(req.DueDay, 1, 31);
         chit.MyTakenMonthNumber = req.MyTakenMonthNumber;
         chit.MyTakenAmount = req.MyTakenAmount;
@@ -231,7 +235,7 @@ public sealed class ChitFundsController : BaseApiController
                 {
                     ChitFund = chit,
                     MonthNumber = m,
-                    DueDate = ComputeOccurrenceDueDate(chit.StartDate, m - 1, chit.DueDay),
+                    DueDate = ComputeOccurrenceDueDate(chit.StartDate, (m - 1) * chit.PaymentIntervalMonths, chit.DueDay),
                     PayableAmount = chit.BaseMonthlyAmount
                 };
                 existing.Add(p);
@@ -241,7 +245,7 @@ public sealed class ChitFundsController : BaseApiController
 
         foreach (var p in existing)
         {
-            p.DueDate = ComputeOccurrenceDueDate(chit.StartDate, p.MonthNumber - 1, chit.DueDay);
+            p.DueDate = ComputeOccurrenceDueDate(chit.StartDate, (p.MonthNumber - 1) * chit.PaymentIntervalMonths, chit.DueDay);
             p.IsTakenByMe = chit.MyTakenMonthNumber == p.MonthNumber && !(chit.HasAgentMonth && chit.AgentMonthNumber == p.MonthNumber);
         }
 
@@ -304,6 +308,7 @@ public sealed class ChitFundsController : BaseApiController
             chit.ShareMethod,
             chit.MemberCount,
             chit.TotalMonths,
+            chit.PaymentIntervalMonths,
             chit.BaseMonthlyAmount,
             chit.TotalChitValue,
             chit.HasAgentMonth,

@@ -113,6 +113,26 @@ public enum ChitFundStatus
     Closed = 3
 }
 
+public enum BuildingProjectType
+{
+    HouseConstruction = 1,
+    CommercialConstruction = 2,
+    HouseRenovation = 3,
+    CommercialRenovation = 4,
+    Extension = 5,
+    RepairAndPainting = 6,
+    Interior = 7,
+    Other = 99
+}
+
+public enum BuildingProjectStatus
+{
+    Planning = 1,
+    InProgress = 2,
+    OnHold = 3,
+    Completed = 4
+}
+
 public enum InsurancePolicyType
 {
     Health = 1,

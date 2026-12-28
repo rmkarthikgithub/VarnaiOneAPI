@@ -25,7 +25,10 @@ if [ -n "$SA_PASS" ]; then
         /root/002_AddMonthlyBudgetItems.sql \
         /root/003_AddMonthlySubscriptions.sql \
         /root/004_AddCreditCardsAndStatements.sql \
-        /root/005_AddChitFunds.sql; do
+        /root/005_AddChitFunds.sql \
+        /root/006_AddChitPaymentIntervalMonths.sql \
+        /root/007_AddConstructionProjects.sql \
+        /root/008_AddConstructionExpensePaidBy.sql; do
         if [ -f "$sql_file" ]; then
             base_name=$(basename "$sql_file")
             echo "Applying $base_name to $DB_NAME ..."

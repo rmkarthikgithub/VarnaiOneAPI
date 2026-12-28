@@ -97,6 +97,8 @@ public sealed class VarnaiOneDbContext : DbContext, IVarnaiOneDbContext
     public DbSet<PropertyAsset> Properties => Set<PropertyAsset>();
     public DbSet<PropertyLease> PropertyLeases => Set<PropertyLease>();
     public DbSet<PropertyTransaction> PropertyTransactions => Set<PropertyTransaction>();
+    public DbSet<ConstructionProject> ConstructionProjects => Set<ConstructionProject>();
+    public DbSet<ConstructionExpense> ConstructionExpenses => Set<ConstructionExpense>();
 
     // nutri
     public DbSet<MemberNutritionProfile> MemberNutritionProfiles => Set<MemberNutritionProfile>();

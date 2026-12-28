@@ -107,6 +107,8 @@ public interface IVarnaiOneDbContext
     DbSet<PropertyAsset> Properties { get; }
     DbSet<PropertyLease> PropertyLeases { get; }
     DbSet<PropertyTransaction> PropertyTransactions { get; }
+    DbSet<ConstructionProject> ConstructionProjects { get; }
+    DbSet<ConstructionExpense> ConstructionExpenses { get; }
 
     // nutri
     DbSet<MemberNutritionProfile> MemberNutritionProfiles { get; }

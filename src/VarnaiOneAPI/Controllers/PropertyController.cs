@@ -25,22 +25,26 @@ public sealed class PropertyController : BaseApiController
     public async Task<ActionResult<ApiResponse<object>>> GetProperties(CancellationToken ct)
     {
         var items = await _db.Properties.AsNoTracking()
-            .Include(p => p.Leases)
-            .Include(p => p.Transactions.OrderByDescending(t => t.TransactionDate))
+            .AsSplitQuery()
+            .OrderBy(p => p.Name)
             .Select(p => new
             {
                 p.Id, p.Name, p.PropertyType, p.Address, p.AreaSqFt, p.SurveyOrPlotNumber,
                 p.PurchaseDate, p.PurchasePrice, p.CurrentEstimatedValue, p.OwnershipNotes,
                 p.PropertyTaxDueDate, p.AnnualPropertyTax, p.Notes,
-                leases = p.Leases.Select(l => new
+                leases = p.Leases.OrderBy(l => l.Status).ThenBy(l => l.TenantName).Select(l => new
                 {
                     l.Id, l.TenantName, l.TenantPhone, l.LeaseStartDate, l.LeaseEndDate,
                     l.SecurityDeposit, l.MonthlyRent, l.RentDueDay, l.Status, l.Notes
                 }),
-                recentTransactions = p.Transactions.Take(12).Select(t => new
-                {
-                    t.Id, t.TransactionType, t.BillingYear, t.BillingMonth, t.Amount, t.TransactionDate, t.DueDate, t.Status, t.Notes
-                })
+                recentTransactions = p.Transactions
+                    .OrderByDescending(t => t.TransactionDate)
+                    .ThenByDescending(t => t.Id)
+                    .Take(12)
+                    .Select(t => new
+                    {
+                        t.Id, t.TransactionType, t.BillingYear, t.BillingMonth, t.Amount, t.TransactionDate, t.DueDate, t.Status, t.Notes
+                    })
             })
             .ToListAsync(ct);
 

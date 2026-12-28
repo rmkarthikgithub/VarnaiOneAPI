@@ -23,6 +23,7 @@ public sealed class ChitFund : BaseEntity
     public ChitShareMethod ShareMethod { get; set; } = ChitShareMethod.RemainingMembers;
 
     public DateOnly StartDate { get; set; }
+    public int PaymentIntervalMonths { get; set; } = 1;
     public int DueDay { get; set; } = 5;
     public int? MyTakenMonthNumber { get; set; }
     public decimal? MyTakenAmount { get; set; }
